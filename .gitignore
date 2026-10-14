@@ -1,0 +1,22 @@
+# .gitignore — git'in TAKİP ETMEYECEĞİ dosyalar
+# Bunlar ya otomatik oluşur (derleme çıktısı), ya bilgisayara özeldir
+# (sanal ortam), ya da çok büyüktür. Herkes kendi bilgisayarında yeniden üretir.
+
+# PlatformIO derleme çıktıları ve indirilen kütüphaneler
+.pio/
+
+# VS Code ayarları: PlatformIO bunları bilgisayardaki yollarla otomatik üretir.
+# Yalnızca "önerilen eklentiler" listesini paylaşıyoruz.
+.vscode/*
+!.vscode/extensions.json
+
+# Python sanal ortamı (kopru/.venv) ve önbellekler
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# İşletim sistemi çöpleri
+Thumbs.db
+desktop.ini
+.DS_Store

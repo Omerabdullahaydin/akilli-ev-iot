@@ -1,0 +1,6 @@
+# Köprünün ÇALIŞMAK için ihtiyaç duyduğu dış kütüphaneler.
+# Kurulum:  .venv\Scripts\python.exe -m pip install -r requirements.txt
+#
+# pyserial: Python'dan seri porta (USB üzerinden Arduino'ya) yazıp okumamızı sağlar.
+# Kodda "import serial" diye kullanılır (paket adı pyserial, modül adı serial).
+pyserial>=3.5

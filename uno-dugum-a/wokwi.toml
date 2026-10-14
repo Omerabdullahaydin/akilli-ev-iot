@@ -1,0 +1,74 @@
+# =============================================================================
+#  wokwi.toml  -  Düğüm A (Arduino UNO) için Wokwi simülatör ayarı
+# =============================================================================
+#
+#  BU DOSYA NEDİR?
+#    Wokwi, gerçek kart olmadan Arduino programını bilgisayarda çalıştıran bir
+#    "simülatör"dür (sanal devre). VS Code'daki "Wokwi Simulator" eklentisi
+#    simülasyonu başlatırken önce bu dosyayı okur ve şunu öğrenir:
+#    "Hangi derlenmiş programı (firmware) sanal UNO'ya yükleyeyim?"
+#
+#  HANGİ DOSYALARLA BAĞLANTILI?
+#    - diagram.json  : Sanal devre şeması (hangi parça, hangi pine bağlı).
+#                      Bu dosyayla AYNI klasörde durmak zorunda.
+#    - platformio.ini: [env:uno_wokwi] bölümü, aşağıdaki firmware dosyasını üretir.
+#    - ../WOKWI.md   : Adım adım kullanım kılavuzu. OKUMAYA ORADAN BAŞLA.
+#
+#  NEDEN "uno" DEĞİL DE "uno_wokwi"?
+#    Wokwi'de DHT11 sensörü yok, onun yerine DHT22 kullanıyoruz. uno_wokwi
+#    ortamı programı DHT22'ye göre, RFID özelliği kapalı ve LDR okuması ters
+#    çevrilmiş olarak derler (platformio.ini'de: -D DHT_TIP=DHT22,
+#    -D OZELLIK_RFID=0, -D LDR_TERS=1). LDR_TERS neden gerekli? Wokwi'nin ışık
+#    sensörü modülünde ışık arttıkça okunan değer AZALIR, gerçek devremizde ise
+#    ARTAR; ters çevirince "light" değeri simülasyonda da doğru yönde çıkar.
+#    Gerçek karta yükleyeceğin program ise "uno" ortamıdır; ikisini karıştırma.
+#
+#  ÖNEMLİ: Wokwi kodu kendisi DERLEMEZ (C++ kodunu makine koduna çevirmez).
+#    Önce PlatformIO ile "uno_wokwi" ortamını derlemelisin:
+#        pio run -e uno_wokwi
+#    Derleme bitince aşağıdaki .hex ve .elf dosyaları oluşur. Kodu her
+#    değiştirdiğinde tekrar derle; Wokwi yeni dosyayı kendisi yeniden yükler.
+#
+#  DOSYANIN BİÇİMİ (TOML):
+#    [bolum]          -> köşeli parantez bir bölüm başlatır
+#    anahtar = deger  -> o bölümdeki bir ayar
+#    # ile başlayan satırlar yorumdur, Wokwi bunları okumaz.
+#    Yollar bu dosyanın bulunduğu klasöre göredir ("göreli yol") ve Windows'ta
+#    bile ters bölü (\) değil, düz bölü (/) yazılır.
+# =============================================================================
+
+[wokwi]
+# Ayar dosyası biçiminin sürümü. Wokwi belgelerine göre her zaman 1.
+version = 1
+
+# Sanal karta yüklenecek program. ".hex" = AVR işlemcilerin (UNO'daki
+# ATmega328P) anladığı derlenmiş program dosyası.
+firmware = '.pio/build/uno_wokwi/firmware.hex'
+
+# ".elf" = aynı programın hata ayıklama (debug) bilgisi içeren hâli.
+# İsteğe bağlıdır; Wokwi belgeleri bazı durumlarda simülasyonu hızlandırdığını
+# söylüyor.
+elf = '.pio/build/uno_wokwi/firmware.elf'
+
+# --- Sanal seri portu bilgisayara açmak (RFC2217) ----------------------------
+# Bu satır sayesinde Wokwi, sanal UNO'nun seri portunu (USB kablosunun
+# taşıdığı yazışmayı) bilgisayarın 4001 numaralı ağ portundan da dışarı açar.
+# "RFC2217", seri port yazışmasını ağ üzerinden taşımanın standart bir yoludur.
+# Ne işe yarar?
+#   1) PlatformIO'nun seri monitörüyle sanal karta JSON komutu yazabilirsin:
+#        pio device monitor -p rfc2217://localhost:4001
+#      (platformio.ini'deki "Enter'a basınca \n gönder" ayarları da geçerli olur.)
+#   2) kopru/ klasöründeki Python köprüsü bu adrese ŞU AN BAĞLANAMAZ.
+#      Köprü portu serial.Serial(...) ile açıyor; bu sınıf yalnızca "COM5"
+#      gibi gerçek port adlarını tanır, "rfc2217://..." adreslerini tanımaz.
+#      Köprüye bu desteği eklemek bir alıştırmadır: REHBER.md, Alıştırma 7.
+# NANO'nun wokwi.toml dosyasında 4000 kullanılıyor ki ikisi çakışmasın.
+# İstemezsen satırın başına # koyup kapatabilirsin. Ayrıntı: WOKWI.md.
+rfc2217ServerPort = 4001
+
+# --- Test programlarını simüle etmek -----------------------------------------
+# platformio.ini'deki test env'lerinden birini (ör. test_lcd) simüle etmek
+# istersen, önce onu derle (pio run -e test_lcd), sonra yukarıdaki iki yolda
+# "uno_wokwi" kelimesini "test_lcd" yap. DİKKAT: test_dht ortamı DHT11'e göre
+# derlenir; Wokwi'deki DHT22 ile düzgün okumayabilir. İşin bitince geri
+# "uno_wokwi" yapmayı unutma.

@@ -1,0 +1,8 @@
+# İleride git kullanırsan bu dosyalar depoya EKLENMESİN diye:
+# .venv: sanal ortam; her bilgisayarda requirements.txt'den yeniden kurulur.
+.venv/
+# Python'un hızlanmak için ürettiği derlenmiş dosyalar (otomatik oluşur).
+__pycache__/
+*.pyc
+# pytest'in ara bellek klasörü.
+.pytest_cache/

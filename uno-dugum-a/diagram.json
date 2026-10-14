@@ -1,0 +1,253 @@
+{
+  "version": 1,
+  "author": "akilli-ev-iot - Modul 2 (Dugum A, UNO)",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "wokwi-arduino-uno",
+      "id": "uno",
+      "top": 300,
+      "left": 300,
+      "attrs": {}
+    },
+
+    {
+      "type": "board-mfrc522",
+      "id": "rfid",
+      "top": 70,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-text",
+      "id": "yazi_rfid",
+      "top": 20,
+      "left": 0,
+      "attrs": { "text": "RFID RC522 (3.3V ile beslenir!)\nuno_wokwi ortaminda RFID kapali" }
+    },
+
+    {
+      "type": "wokwi-servo",
+      "id": "servo",
+      "top": 90,
+      "left": 260,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-text",
+      "id": "yazi_servo",
+      "top": 60,
+      "left": 260,
+      "attrs": { "text": "SERVO KILIT (D8)" }
+    },
+
+    {
+      "type": "wokwi-pushbutton",
+      "id": "kapi",
+      "top": 200,
+      "left": 450,
+      "attrs": { "color": "blue", "label": "KAPI (D7) basili = acik" }
+    },
+
+    {
+      "type": "wokwi-buzzer",
+      "id": "buzzer",
+      "top": 170,
+      "left": 560,
+      "attrs": { "volume": "0.1" }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "yazi_buzzer",
+      "top": 140,
+      "left": 545,
+      "attrs": { "text": "BUZZER (D6)" }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "alarm_led",
+      "top": 135,
+      "left": 640,
+      "attrs": { "color": "red", "label": "ALARM (D6)" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_alarm",
+      "top": 235,
+      "left": 622,
+      "rotate": 90,
+      "attrs": { "value": "220" }
+    },
+
+    {
+      "type": "wokwi-hc-sr04",
+      "id": "mesafe",
+      "top": 150,
+      "left": 700,
+      "attrs": { "distance": "200" }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "yazi_mesafe",
+      "top": 120,
+      "left": 700,
+      "attrs": { "text": "MESAFE (D4 trig, D5 echo)" }
+    },
+
+    {
+      "type": "wokwi-pir-motion-sensor",
+      "id": "pir",
+      "top": 150,
+      "left": 900,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-text",
+      "id": "yazi_pir",
+      "top": 120,
+      "left": 900,
+      "attrs": { "text": "PIR (D3)" }
+    },
+
+    {
+      "type": "wokwi-dht22",
+      "id": "dht",
+      "top": 120,
+      "left": 1020,
+      "attrs": { "temperature": "24", "humidity": "45" }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "yazi_dht",
+      "top": 90,
+      "left": 1000,
+      "attrs": { "text": "DHT22 (DHT11 yerine, D2)" }
+    },
+
+    {
+      "type": "wokwi-photoresistor-sensor",
+      "id": "ldr",
+      "top": 570,
+      "left": 160,
+      "attrs": { "lux": "500" }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "yazi_ldr",
+      "top": 640,
+      "left": 160,
+      "attrs": { "text": "ISIK / LDR (A2)" }
+    },
+
+    {
+      "type": "wokwi-potentiometer",
+      "id": "pot_gaz",
+      "top": 560,
+      "left": 380,
+      "attrs": { "value": "100" }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "yazi_gaz",
+      "top": 645,
+      "left": 365,
+      "attrs": { "text": "MQ-2 GAZ (A0)\npot ile taklit" }
+    },
+    {
+      "type": "wokwi-potentiometer",
+      "id": "pot_su",
+      "top": 560,
+      "left": 520,
+      "attrs": { "value": "0" }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "yazi_su",
+      "top": 645,
+      "left": 495,
+      "attrs": { "text": "SU SEVIYESI (A1)\npot ile taklit" }
+    },
+    {
+      "type": "wokwi-potentiometer",
+      "id": "pot_ses",
+      "top": 560,
+      "left": 660,
+      "attrs": { "value": "80" }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "yazi_ses",
+      "top": 645,
+      "left": 655,
+      "attrs": { "text": "SES (A3)\npot ile taklit" }
+    },
+
+    {
+      "type": "wokwi-lcd1602",
+      "id": "lcd",
+      "top": 540,
+      "left": 800,
+      "attrs": { "pins": "i2c", "i2cAddress": "0x27" }
+    }
+  ],
+  "connections": [
+    [ "dht:VCC", "uno:5V", "red", [] ],
+    [ "dht:GND", "uno:GND.1", "black", [] ],
+    [ "dht:SDA", "uno:2", "green", [] ],
+
+    [ "pir:VCC", "uno:5V", "red", [] ],
+    [ "pir:GND", "uno:GND.1", "black", [] ],
+    [ "pir:OUT", "uno:3", "gold", [] ],
+
+    [ "mesafe:VCC", "uno:5V", "red", [] ],
+    [ "mesafe:GND", "uno:GND.1", "black", [] ],
+    [ "mesafe:TRIG", "uno:4", "limegreen", [] ],
+    [ "mesafe:ECHO", "uno:5", "cyan", [] ],
+
+    [ "buzzer:2", "uno:6", "purple", [] ],
+    [ "buzzer:1", "uno:GND.1", "black", [] ],
+    [ "uno:6", "r_alarm:1", "purple", [] ],
+    [ "r_alarm:2", "alarm_led:A", "purple", [] ],
+    [ "alarm_led:C", "uno:GND.1", "black", [] ],
+
+    [ "kapi:1.l", "uno:7", "blue", [] ],
+    [ "kapi:2.l", "uno:GND.1", "black", [] ],
+
+    [ "servo:PWM", "uno:8", "yellow", [] ],
+    [ "servo:V+", "uno:5V", "red", [] ],
+    [ "servo:GND", "uno:GND.1", "black", [] ],
+
+    [ "rfid:3.3V", "uno:3.3V", "white", [] ],
+    [ "rfid:GND", "uno:GND.1", "black", [] ],
+    [ "rfid:RST", "uno:9", "gray", [] ],
+    [ "rfid:SDA", "uno:10", "violet", [] ],
+    [ "rfid:MOSI", "uno:11", "blue", [] ],
+    [ "rfid:MISO", "uno:12", "green", [] ],
+    [ "rfid:SCK", "uno:13", "gold", [] ],
+
+    [ "pot_gaz:VCC", "uno:5V", "red", [] ],
+    [ "pot_gaz:GND", "uno:GND.2", "black", [] ],
+    [ "pot_gaz:SIG", "uno:A0", "magenta", [] ],
+
+    [ "pot_su:VCC", "uno:5V", "red", [] ],
+    [ "pot_su:GND", "uno:GND.2", "black", [] ],
+    [ "pot_su:SIG", "uno:A1", "blue", [] ],
+
+    [ "ldr:VCC", "uno:5V", "red", [] ],
+    [ "ldr:GND", "uno:GND.2", "black", [] ],
+    [ "ldr:AO", "uno:A2", "gold", [] ],
+
+    [ "pot_ses:VCC", "uno:5V", "red", [] ],
+    [ "pot_ses:GND", "uno:GND.2", "black", [] ],
+    [ "pot_ses:SIG", "uno:A3", "limegreen", [] ],
+
+    [ "lcd:VCC", "uno:5V", "red", [] ],
+    [ "lcd:GND", "uno:GND.3", "black", [] ],
+    [ "lcd:SDA", "uno:A4", "violet", [] ],
+    [ "lcd:SCL", "uno:A5", "purple", [] ]
+  ],
+  "serialMonitor": {
+    "display": "auto",
+    "newline": "lf"
+  }
+}

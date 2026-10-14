@@ -1,0 +1,9 @@
+# GELİŞTİRME sırasında gereken ek kütüphaneler (ürünün çalışması için şart değil).
+# Kurulum:  .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+#
+# Aşağıdaki "-r requirements.txt" satırı "önce o dosyadakileri de kur" demektir.
+-r requirements.txt
+
+# pytest: Otomatik test çalıştırıcısı. tests\ klasöründeki test_*.py dosyalarını
+# bulur, içindeki test_ ile başlayan fonksiyonları çalıştırır ve sonucu raporlar.
+pytest>=8
