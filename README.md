@@ -1,5 +1,10 @@
 # Akıllı Ev Arkadaşı — Modül 2: Akıllı Ev ve IoT Kontrol
 
+> ⚠️ **Bu proje takım deposuna taşındı. Güncel sürüm orada:**
+> [HanRagel/Akilli_Ev_Arkadasi → `iot/` klasörü](https://github.com/HanRagel/Akilli_Ev_Arkadasi/tree/ozellik/modul2-iot/iot)
+> (`ozellik/modul2-iot` dalı; takım onaylayıp birleştirince `main` dalında olacak).
+> Bu depo yalnızca yedek olarak duruyor; yeni değişiklikler burada **yapılmıyor**.
+
 Bu klasör, takım bitirme projesi **"Yapay Zekâ Destekli Akıllı Ev Arkadaşı"**nın
 **Modül 2** kısmıdır. Evdeki "eller ve gözler" buradadır: sensörleri okuyan, ışığı, fanı
 ve perdeyi süren iki Arduino kartının programları ile laptopun bu kartlarla konuşmasını
