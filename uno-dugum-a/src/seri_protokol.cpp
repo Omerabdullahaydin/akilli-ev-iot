@@ -4,13 +4,13 @@
 //
 //  BİR KOMUTUN YOLCULUĞU
 //  ---------------------
-//  1) Laptop şunu gönderir:   {"id":17,"cmd":"lock","open":true}\n
+//  1) Laptop şunu gönderir:   {"id":17,"cmd":"light","level":80}\n
 //  2) Baytlar USB'den gelir ve Arduino'nun "seri tampon"unda (gelen
 //     baytların biriktiği kutu, 256 bayt — platformio.ini'ye bak) bekler.
 //  3) komutlariOku() her loop turunda tampondaki baytları tek tek alıp
 //     "satir" dizisine ekler. '\n' (satır sonu) gelince satır tamamdır.
 //  4) komutuIsle() satırı ArduinoJson ile çözer (parse), "cmd" alanına bakıp
-//     ilgili işi yapar (ör. kilidiAyarla(true)).
+//     ilgili işi yapar (ör. seritIsikAyarla(80)).
 //  5) Cevap: {"type":"ack","id":17,"ok":true}
 //     Komut durumu değiştirdiyse hemen ardından bir "state" mesajı.
 //
@@ -40,10 +40,11 @@
 #include "sensorler.h"
 #include "alarm.h"
 #include "ekran.h"
-#include "kilit_rfid.h"
+#include "rfid.h"
+#include "serit.h"
 
 // ArduinoJson: JSON metnini çözümleyen (parse eden) kütüphane.
-// '{"cmd":"lock","open":true}' metnini, alanlarına tek tek
+// '{"cmd":"light","level":80}' metnini, alanlarına tek tek
 // ulaşabileceğimiz bir yapıya çevirir.
 #include <ArduinoJson.h>
 
@@ -80,7 +81,7 @@ enum AlanSonucu {
 //  ALAN OKUMA YARDIMCILARI
 // ============================================================================
 //  JsonObjectConst: Çözülmüş JSON nesnesine "salt okunur" (değiştirmeden)
-//  erişim sağlayan ArduinoJson tipi. komut[F("open")] diyerek "open" alanına
+//  erişim sağlayan ArduinoJson tipi. komut[F("level")] diyerek "level" alanına
 //  ulaşırız. Gelen alan bir JsonVariantConst'tur: "herhangi bir tipte
 //  olabilecek bir değer". .isNull(), .is<long>(), .as<long>() ile sorgularız.
 //    .is<long>()        -> değer bir tam sayı mı?
@@ -160,22 +161,20 @@ static void ackGonder(unsigned int id, FlashMetin hata) {
 }
 
 // Bütün durumu tek satırda gönderir. Örnek (tek satırdır, burada bölündü):
-// {"type":"state","node":"A","temp":24.0,"hum":45,"motion":false,
-//  "door_open":false,"dist_cm":123,"gas":312,"water":20,"light":64,
-//  "sound":80,"armed":false,"alarms":[],"silenced":false,"siren":false,
-//  "lock_open":false,"warming":false}
+// {"type":"state","node":"A","temp":24.0,"motion":false,
+//  "door_open":false,"dist_cm":123,"gas":312,"light":64,
+//  "armed":false,"alarms":[],"silenced":false,"siren":false,
+//  "lamp":0,"rgb":[0,0,0],"warming":false}
 // Derlemede kapatılmış (OZELLIK_x = 0) parçaların alanları null gider.
 void durumGonder() {
     jsonBasla(F("state"));
     jsonMetin(F("node"), F("A"));
 
-    // Sıcaklık ve nem (DHT art arda 3 kez okunamadıysa ikisi de null)
+    // Sıcaklık (DHT art arda 3 kez okunamadıysa null)
     if (sensor.dhtGecerli) {
         jsonOndalik(F("temp"), sensor.sicaklik);
-        jsonSayi(F("hum"), sensor.nem);
     } else {
         jsonBos(F("temp"));
-        jsonBos(F("hum"));
     }
 
     // #if ... #else ... #endif: Önişlemci (derlemeden önce çalışan "bul-
@@ -191,39 +190,27 @@ void durumGonder() {
 
     jsonMantik(F("door_open"), sensor.kapiAcik);
 
-    // Mesafe: yankı gelmediyse (zaman aşımı) veya sensör kapalıysa null.
-    // && = "ve": iki koşulun İKİSİ DE doğruysa bütün ifade doğrudur.
-    // Yani "mesafe sensörü takılı VE son ölçüm geçerli" ise sayıyı yaz.
-    if (OZELLIK_MESAFE && sensor.mesafeGecerli) {
+    // HC-SR04 mesafesi (cm). Yankı yoksa ya da sensör kapalıysa null.
+#if OZELLIK_MESAFE
+    if (sensor.mesafeCm >= 0) {
         jsonSayi(F("dist_cm"), sensor.mesafeCm);
     } else {
         jsonBos(F("dist_cm"));
     }
+#else
+    jsonBos(F("dist_cm"));
+#endif
 
-#if OZELLIK_MQ2
+#if OZELLIK_MQ5
     jsonSayi(F("gas"), sensor.gaz);
 #else
     jsonBos(F("gas"));
-#endif
-
-#if OZELLIK_SU
-    jsonSayi(F("water"), sensor.su);
-#else
-    jsonBos(F("water"));
 #endif
 
 #if OZELLIK_LDR
     jsonSayi(F("light"), sensor.isik);
 #else
     jsonBos(F("light"));
-#endif
-
-#if OZELLIK_SES
-    // Son periyodik state'ten bu yana (en fazla 2 sn) ölçülen en yüksek ses.
-    // Ayrıntı: sensorler.cpp, sesGuncelle() fonksiyonunun üstündeki açıklama.
-    jsonSayi(F("sound"), sensor.sesTepe);
-#else
-    jsonBos(F("sound"));
 #endif
 
     jsonMantik(F("armed"), guvenlikModuAcik());
@@ -236,19 +223,22 @@ void durumGonder() {
     if (gazAlarmi() && !yanginAlarmi()) {
         jsonDiziElemani(F("gas"));
     }
-    if (suAlarmi()) {
-        jsonDiziElemani(F("water"));
+    if (yakinAlarmi()) {
+        jsonDiziElemani(F("near"));
     }
     jsonDiziBitir();
 
     jsonMantik(F("silenced"), susturuldu());
     jsonMantik(F("siren"), sirenAcik());
 
-#if OZELLIK_SERVO
-    jsonMantik(F("lock_open"), kilitAcik());
-#else
-    jsonBos(F("lock_open"));
-#endif
+    // Şerit LED: "lamp" = beyaz ışık seviyesi (0..100), "rgb" = şu anki renk.
+    // (Şerit takılı değilse OZELLIK_SERIT=0: değerler hep 0 olarak gider.)
+    jsonSayi(F("lamp"), seritSeviye());
+    jsonDiziBasla(F("rgb"));
+    jsonDiziSayi(seritKirmizi());
+    jsonDiziSayi(seritYesil());
+    jsonDiziSayi(seritMavi());
+    jsonDiziBitir();
 
     jsonMantik(F("warming"), isinmaSuruyor());
     jsonBitir();
@@ -259,10 +249,6 @@ void periyodikDurumGonder() {
     if (simdi - sonDurumZamani >= DURUM_ARALIK_MS) {
         sonDurumZamani = simdi;
         durumGonder();
-        // "sound" = son 2 saniyenin en yüksek sesi. Bu state o 2 saniyeyi
-        // bildirdi; şimdi yeni 2 saniye başlıyor, ses tepesini sıfırla.
-        // (Komutlardan sonra giden state'ler sıfırlamaz; yalnızca bu.)
-        sesTepesiniSifirla();
     }
 }
 
@@ -275,19 +261,60 @@ void periyodikDurumGonder() {
 //    F("bad_arg")  -> hatalı alan
 //    F("disabled") -> özellik derlemede kapalı
 
-// {"cmd":"lock","open":true}
-static FlashMetin kilitKomutu(JsonObjectConst komut) {
-#if OZELLIK_SERVO
-    bool acik;
-    if (mantikAlaniOku(komut, F("open"), acik) != ALAN_GECERLI) {
-        return F("bad_arg");     // "open" yok veya true/false değil
+// {"cmd":"light","level":0..100}  veya  {"cmd":"light","on":true/false}
+// level varsa o kullanılır (0 = kapalı). level yoksa ve on:true ise son sıfır
+// olmayan seviye açılır (ilk açılışta 100). on:false ise 0 olur.
+// İkisi de yoksa veya hatalıysa "bad_arg".
+static FlashMetin isikKomutu(JsonObjectConst komut) {
+#if OZELLIK_SERIT
+    long seviye = 0;
+    bool acik = false;
+    AlanSonucu sSeviye = sayiAlaniOku(komut, F("level"), 0, 100, seviye);
+
+    // PROTOKOL.md kuralı: "level" geçerliyse "on" hiç okunmaz (hatalı olsa bile
+    // sorun değil). Yalnızca "level" yoksa "on" doğrulanır.
+    if (sSeviye == ALAN_HATALI) {
+        return F("bad_arg");
     }
-    kilidiAyarla(acik);
+    AlanSonucu sAcik = ALAN_YOK;
+    if (sSeviye != ALAN_GECERLI) {
+        sAcik = mantikAlaniOku(komut, F("on"), acik);
+        if (sAcik == ALAN_HATALI) {
+            return F("bad_arg");
+        }
+    }
+    if (sSeviye == ALAN_GECERLI) {
+        seritIsikAyarla((uint8_t)seviye);
+    } else if (sAcik == ALAN_GECERLI) {
+        if (acik) {
+            seritSonSeviyeyiAc();
+        } else {
+            seritIsikAyarla(0);
+        }
+    } else {
+        return F("bad_arg");     // ne level ne on gelmiş
+    }
     return nullptr;
 #else
-    // (void)komut: "bu parametreyi bilerek kullanmıyorum" demenin yolu.
-    // Hiçbir iş yapmaz; yalnızca derleyicinin "kullanılmayan parametre"
-    // uyarısını susturur.
+    (void)komut;
+    return F("disabled");
+#endif
+}
+
+// {"cmd":"rgb","r":0..255,"g":0..255,"b":0..255}  (üçü de zorunlu)
+static FlashMetin rgbKomutu(JsonObjectConst komut) {
+#if OZELLIK_SERIT
+    long k = 0;
+    long y = 0;
+    long m = 0;
+    if (sayiAlaniOku(komut, F("r"), 0, 255, k) != ALAN_GECERLI ||
+        sayiAlaniOku(komut, F("g"), 0, 255, y) != ALAN_GECERLI ||
+        sayiAlaniOku(komut, F("b"), 0, 255, m) != ALAN_GECERLI) {
+        return F("bad_arg");     // biri yok veya aralık dışı
+    }
+    seritRenkAyarla((uint8_t)k, (uint8_t)y, (uint8_t)m);
+    return nullptr;
+#else
     (void)komut;
     return F("disabled");
 #endif
@@ -334,39 +361,31 @@ static FlashMetin lcdKomutu(JsonObjectConst komut) {
 #endif
 }
 
-// {"cmd":"config","gas":450,"water":350,"fire_temp":40,"approach_cm":25,"clap":650}
+// {"cmd":"config","gas":450,"fire_temp":40,"near_cm":30}
 // Hepsi isteğe bağlı ama en az biri olmalı. Biri bile hatalıysa HİÇBİRİ
 // uygulanmaz (yarım yamalak ayar olmasın).
 static FlashMetin configKomutu(JsonObjectConst komut) {
     long gaz = 0;
-    long su = 0;
     long yangin = 0;
-    long yaklasma = 0;
-    long alkis = 0;
+    long yakin = 0;
 
-    AlanSonucu sGaz      = sayiAlaniOku(komut, F("gas"),         0, 1023, gaz);
-    AlanSonucu sSu       = sayiAlaniOku(komut, F("water"),       0, 1023, su);
-    AlanSonucu sYangin   = sayiAlaniOku(komut, F("fire_temp"),   0, 50,   yangin);
-    AlanSonucu sYaklasma = sayiAlaniOku(komut, F("approach_cm"), 5, 200,  yaklasma);
-    AlanSonucu sAlkis    = sayiAlaniOku(komut, F("clap"),        0, 1023, alkis);
+    AlanSonucu sGaz      = sayiAlaniOku(komut, F("gas"),       0, 1023, gaz);
+    AlanSonucu sYangin   = sayiAlaniOku(komut, F("fire_temp"), 0, 50,   yangin);
+    AlanSonucu sYakin    = sayiAlaniOku(komut, F("near_cm"),   5, 200,  yakin);
 
     // 1) Hatalı alan var mı?
-    if (sGaz == ALAN_HATALI || sSu == ALAN_HATALI || sYangin == ALAN_HATALI ||
-        sYaklasma == ALAN_HATALI || sAlkis == ALAN_HATALI) {
+    if (sGaz == ALAN_HATALI || sYangin == ALAN_HATALI || sYakin == ALAN_HATALI) {
         return F("bad_arg");
     }
     // 2) Hiç alan yok mu?
-    if (sGaz == ALAN_YOK && sSu == ALAN_YOK && sYangin == ALAN_YOK &&
-        sYaklasma == ALAN_YOK && sAlkis == ALAN_YOK) {
+    if (sGaz == ALAN_YOK && sYangin == ALAN_YOK && sYakin == ALAN_YOK) {
         return F("bad_arg");
     }
     // 3) Hepsi geçerli: gelenleri uygula. (int) dönüşümü güvenli, çünkü
     //    aralıkları yukarıda kontrol ettik (en fazla 1023).
     if (sGaz == ALAN_GECERLI)      { esik.gaz = (int)gaz; }
-    if (sSu == ALAN_GECERLI)       { esik.su = (int)su; }
     if (sYangin == ALAN_GECERLI)   { esik.yanginSicaklik = (int)yangin; }
-    if (sYaklasma == ALAN_GECERLI) { esik.yaklasmaCm = (int)yaklasma; }
-    if (sAlkis == ALAN_GECERLI)    { esik.alkis = (int)alkis; }
+    if (sYakin == ALAN_GECERLI)    { esik.yakinCm = (int)yakin; }
     return nullptr;
 }
 
@@ -435,9 +454,19 @@ static void komutuIsle(char* metin) {
         alarmiSustur();
         durumGonderilsin = true;
 
-    } else if (adiBu(ad, PSTR("lock"))) {
-        sonuc = kilitKomutu(komut);
+    } else if (adiBu(ad, PSTR("light"))) {
+        sonuc = isikKomutu(komut);
         durumGonderilsin = true;     // yalnızca başarılıysa gönderilecek (aşağıya bak)
+
+    } else if (adiBu(ad, PSTR("rgb"))) {
+        sonuc = rgbKomutu(komut);
+        durumGonderilsin = true;
+
+    } else if (adiBu(ad, PSTR("all_off"))) {
+#if OZELLIK_SERIT
+        seritKapat();
+#endif
+        durumGonderilsin = true;
 
     } else if (adiBu(ad, PSTR("lcd"))) {
         sonuc = lcdKomutu(komut);    // durum alanlarını değiştirmez: yalnızca ack
@@ -446,7 +475,7 @@ static void komutuIsle(char* metin) {
         sonuc = configKomutu(komut); // eşikler "state"te yok: yalnızca ack
 
     } else {
-        sonuc = F("unknown_cmd");    // bu kart bu komutu tanımıyor (ör. "light" NANO'nun)
+        sonuc = F("unknown_cmd");    // bu kart bu komutu tanımıyor
     }
 
     // ---- 5) Cevap: önce ack, başarılıysa ve gerekiyorsa hemen ardından state ----

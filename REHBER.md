@@ -1,5 +1,15 @@
 # Öğrenme Rehberi: Modül 2'yi Sıfırdan Kendim Kuruyormuşum Gibi
 
+> ⚠️ **Güncelleme (donanım sadeleştirmesi):** Bu rehber ilk tasarım (UNO + NANO) için yazıldı ve
+> öğrenme amaçlı olarak olduğu gibi bırakıldı. **Proje artık yalnızca Arduino UNO kullanıyor.**
+> NANO (`nano-dugum-b/`), röle, fan, perde (step motor), servo kilit, butonlar, dokunmatik sensör,
+> potansiyometre ve 5 mm RGB LED koddan kaldırıldı; ışık/RGB için D8'e bağlı **WS2812B şerit LED**
+> eklendi ve gaz sensörü **MQ-5** oldu. Rehberde NANO / fan / perde / röle / servo / MQ-2 geçen
+> bölümler artık **geçerli değildir**; güncel bilgi için [README.md](README.md), [PROTOKOL.md](PROTOKOL.md),
+> [DONANIM.md](DONANIM.md) ve [uno-dugum-a/README.md](uno-dugum-a/README.md) dosyalarına bak.
+> Kavramsal bölümler (protokol, thread, simülatör, test mantığı) hâlâ geçerlidir.
+
+
 Bu rehber, **"Yapay Zekâ Destekli Akıllı Ev Arkadaşı"** projesinin **Modül 2: Akıllı Ev ve IoT
 Kontrol** kısmını, hiç Arduino ya da elektronikle uğraşmamış biri için baştan sona anlatır.
 Amaç şu: Bu belgeyi bitirdiğinde klasörlerin neden böyle olduğunu, her dosyanın ne işe

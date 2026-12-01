@@ -15,7 +15,7 @@ SİSTEMDEKİ GÖREVİ
     gelince tek değişen şey SimTasima yerine SeriTasima kullanmak olacak.
 
     Ayrıca kartlari_bul(): bilgisayardaki COM portlarını tek tek açıp
-    "hello" mesajına bakarak hangi portta UNO, hangisinde NANO olduğunu bulur.
+    "hello" mesajına bakarak hangi portta UNO olduğunu bulur.
 
 KİMLER KULLANIYOR?
     dugum.py -> her Dugum bir Tasima nesnesi kullanır
@@ -163,7 +163,7 @@ class SeriTasima(Tasima):
 # SİMÜLATÖR
 # =============================================================================
 class SimTasima(Tasima):
-    """Bellekteki bir SimNano/SimUno'ya bağlanır. USB kablosunun taklidi.
+    """Bellekteki bir SimUno'ya bağlanır. USB kablosunun taklidi.
 
     Testler için "kabloyu çek / tak" fonksiyonları da vardır; böylece
     bağlantı kopması ve yeniden bağlanma da donanımsız denenebilir.
@@ -242,7 +242,7 @@ def seri_portlari_listele() -> list:
 
 def _dugum_adi_bekle(tasima: Tasima, sure: float) -> str | None:
     """'sure' saniye boyunca gelen satırlara bakar; hello veya state içindeki
-    "node" alanını bulursa "A"/"B" döndürür."""
+    "node" alanını bulursa "A" döndürür."""
     bitis = time.monotonic() + sure
     while time.monotonic() < bitis:
         satir = tasima.satir_oku()
@@ -253,13 +253,13 @@ def _dugum_adi_bekle(tasima: Tasima, sure: float) -> str | None:
             continue           # açılıştaki çöp baytlar vs.
         if mesaj["type"] in ("hello", "state"):
             dugum = mesaj.get("node")
-            if dugum in (protokol.DUGUM_UNO, protokol.DUGUM_NANO):
+            if dugum == protokol.DUGUM_UNO:
                 return dugum
     return None
 
 
 def portu_yokla(port: str, bekleme: float = 3.0) -> str | None:
-    """Bir portu açar, kim olduğunu öğrenir ("A", "B" veya None), kapatır."""
+    """Bir portu açar, kim olduğunu öğrenir ("A" veya None), kapatır."""
     tasima = SeriTasima(port)
     try:
         tasima.ac()
@@ -282,7 +282,7 @@ def portu_yokla(port: str, bekleme: float = 3.0) -> str | None:
 
 
 def kartlari_bul(bekleme: float = 3.0, atla=()) -> dict:
-    """Bütün COM portlarını tarar. Sonuç örneği: {"A": "COM7", "B": "COM5"}.
+    """Bütün COM portlarını tarar. Sonuç örneği: {"A": "COM7"}.
 
     atla: zaten bilinen (elle verilmiş) portlar; bunlar açılmaz.
     Portlar SIRAYLA yoklanır (her biri en fazla ~4 sn). Paralel yapmak daha
@@ -297,6 +297,6 @@ def kartlari_bul(bekleme: float = 3.0, atla=()) -> dict:
         if dugum is not None and dugum not in bulunan:
             log.info("%s portunda dugum %s bulundu", port, dugum)
             bulunan[dugum] = port
-        if protokol.DUGUM_UNO in bulunan and protokol.DUGUM_NANO in bulunan:
-            break   # ikisi de bulundu; kalan portlara bakmaya gerek yok
+        if protokol.DUGUM_UNO in bulunan:
+            break   # UNO bulundu; kalan portlara bakmaya gerek yok
     return bulunan

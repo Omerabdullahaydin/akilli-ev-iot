@@ -6,7 +6,7 @@
 //  ----------------------
 //  sensorler.cpp bütün sensörleri okur ve son değerleri "sensor" adlı tek bir
 //  değişkende toplar. Diğer dosyalar bu değerlere ihtiyaç duyar:
-//    - alarm.cpp        : gaz/su/sıcaklık değerlerine bakıp alarm kararı verir
+//    - alarm.cpp        : gaz/sıcaklık değerlerine bakıp alarm kararı verir
 //    - ekran.cpp        : LCD'ye sıcaklık, kapı durumu yazar
 //    - seri_protokol.cpp: "state" mesajında hepsini laptopa gönderir
 //  Bu .h dosyası onlara "sensor diye bir değişken var, içinde şunlar var"
@@ -25,15 +25,14 @@
 //  struct (yapı) NEDİR?
 // ---------------------------------------------------------------------------
 //  Birbiriyle ilgili birkaç değişkeni tek bir paket altında toplar.
-//  Örneğin "sensor.sicaklik", "sensor.nem" diye nokta ile içine ulaşırız.
+//  Örneğin "sensor.sicaklik", "sensor.gaz" diye nokta ile içine ulaşırız.
 //  Bu sadece bir KALIP (şablon) tanımıdır; asıl değişken aşağıda "extern"
 //  satırında adı geçen ve sensorler.cpp içinde oluşturulan "sensor"dür.
 
 struct SensorVerileri {
-    // DHT11 (sıcaklık-nem)
-    bool  dhtGecerli;    // true: sicaklik/nem güvenilir. false: art arda 3 kez okunamadı -> null
+    // DHT11 (yalnızca sıcaklık)
+    bool  dhtGecerli;    // true: sicaklik güvenilir. false: art arda 3 kez okunamadı -> null
     float sicaklik;      // °C, ör. 24.0
-    int   nem;           // %, ör. 45
 
     // PIR (hareket). Isınma süresince her zaman false tutulur.
     bool  hareketVar;
@@ -41,24 +40,19 @@ struct SensorVerileri {
     // Kapı (debounce edilmiş, yani zıplamaları temizlenmiş değer)
     bool  kapiAcik;
 
-    // HC-SR04 (mesafe)
-    bool  mesafeGecerli; // false: yankı gelmedi (zaman aşımı) -> null
+    // HC-SR04 mesafe: cm. Yankı gelmediyse (önde cisim yok) -1 olur.
     int   mesafeCm;
 
     // Analog sensörler (ham değer 0..1023)
-    int   gaz;           // MQ-2
-    int   su;            // su seviyesi
+    int   gaz;           // MQ-5
     int   isik;          // LDR, 0..100'e çevrilmiş hali
-    int   sesTepe;       // ses: son periyodik "state"ten bu yana (en fazla 2 sn) en yüksek değer
 };
 
 // Alarm eşikleri. Başlangıç değerleri config.h'den gelir.
 struct Esikler {
     int gaz;             // "gas"         0..1023
-    int su;              // "water"       0..1023
     int yanginSicaklik;  // "fire_temp"   0..50 °C
-    int yaklasmaCm;      // "approach_cm" 5..200
-    int alkis;           // "clap"        0..1023
+    int yakinCm;         // "near_cm"     5..200 cm
 };
 
 // ---------------------------------------------------------------------------
@@ -81,14 +75,8 @@ extern Esikler esik;
 void sensorleriBaslat();
 
 // loop() içinde sürekli çağrılır: zamanı gelen sensörleri okur, olay üretir
-// (motion, door, approach, clap, intrusion). Hiçbir zaman uzun süre beklemez.
+// (motion, door, intrusion) ve mesafeyi ölçer. Hiçbir zaman uzun süre beklemez.
 void sensorleriGuncelle();
-
-// Ses tepe değerini (sensor.sesTepe) yeni 2 saniyelik dönem için sıfırlar
-// (en son ölçülen değere çeker). seri_protokol.cpp her periyodik "state"i
-// gönderdikten hemen sonra çağırır; böylece "sound" alanı PROTOKOL.md'deki
-// gibi "son 2 saniyedeki en yüksek değer" olur.
-void sesTepesiniSifirla();
 
 // Açılıştan sonraki ilk ISINMA_MS (60 sn) içindeysek true döner.
 bool isinmaSuruyor();

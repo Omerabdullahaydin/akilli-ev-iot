@@ -3,8 +3,8 @@ __main__.py — Türkçe etkileşimli komut satırı (deneme ve kalibrasyon arac
 
 NASIL ÇALIŞTIRILIR? (kopru klasöründeyken, PowerShell'de)
     .venv\\Scripts\\python.exe -m akilli_ev --sim             # simülatörle (donanımsız)
-    .venv\\Scripts\\python.exe -m akilli_ev                   # kartları otomatik bul
-    .venv\\Scripts\\python.exe -m akilli_ev --nano COM5 --uno COM7
+    .venv\\Scripts\\python.exe -m akilli_ev                   # kartı otomatik bul
+    .venv\\Scripts\\python.exe -m akilli_ev --uno COM7
 
     "python -m paket_adi" yazınca Python o paketin __main__.py dosyasını
     çalıştırır. Bu dosyanın adı bu yüzden özeldir.
@@ -35,32 +35,24 @@ from .hatalar import AkilliEvHatasi, BaglantiYok, GecersizArguman, KomutReddedil
 
 YARDIM_METNI = """\
 CİHAZ KOMUTLARI
-  durum                     İki kartın son durumunu gösterir
+  durum                     Kartın son durumunu gösterir
   isik 80 | isik ac | isik kapat
-  rgb 255 0 0               RGB LED rengi (kırmızı yeşil mavi, 0-255)
-  fan 50                    Fan hızı (0-100)
-  perde 100                 Perde konumu (0 kapalı - 100 açık)
-  perde sifirla             Perdeyi elle kapattıktan sonra konumu 0 kabul et
-  role ac | role kapat
-  hepsini kapat             Işık, RGB, fan ve röleyi kapat
+  rgb 255 0 0               Şerit LED rengi (kırmızı yeşil mavi, 0-255)
+  hepsini kapat             Şerit LED'i kapat
   guvenlik ac | guvenlik kapat
   siren ac | siren kapat
   sustur                    Acil durum alarmını 5 dk sustur
-  kilit ac | kilit kapat
   lcd "merhaba" "dunya" [sn]   LCD'ye geçici mesaj (varsayılan 10 sn)
-  esik gaz 450              Eşik değiştir: gaz, su, yangin, yaklasma, alkis
+  esik gaz 450              Eşik değiştir: gaz, yangin, yakin
   yardim | cikis
 
 SİMÜLASYON KOMUTLARI (yalnızca --sim ile)
-  sim sicaklik 30 | sim nem 50 | sim gaz 700 | sim su 600
-  sim isik 20 | sim mesafe 20 (veya: sim mesafe yok)
-  sim ses 700               Kalıcı ses seviyesi (eşik üstünde kalırsa her 0,3 sn alkış)
-  sim alkis                 Tek bir el çırpma (kısa, ani ses)
+  sim sicaklik 30 | sim gaz 700 | sim isik 20
+  sim mesafe 20 | sim mesafe yok   HC-SR04 önündeki cisim (25 cm altı alarm)
+  sim sustur                Sustur butonuna bas
   sim hareket ac/kapat | sim kapi ac/kapat
-  sim buton mod | sim buton sustur
-  sim dokun (veya: sim dokun ac/kapat) | sim pot 40
   sim kart DEADBEEF         RFID kart okut
-  sim reset nano | sim reset uno     Kartı yeniden başlat
+  sim reset uno             Kartı yeniden başlat
   sim zaman 60              Simülasyon saatini 60 sn ileri sar
   sim ekran                 LCD'de ne yazıyor, buzzer ne yapıyor
 """
@@ -71,13 +63,11 @@ AC_KAPAT = {"ac": True, "acik": True, "on": True, "kapat": False, "kapali": Fals
 # "esik gaz 450" -> Ev.esik_ayarla(gaz=450). Sol: yazılan kelime, sağ: argüman adı.
 ESIK_ADLARI = {
     "gaz": "gaz",
-    "su": "su",
     "yangin": "yangin_sicaklik",
-    "yaklasma": "yaklasma_cm",
-    "alkis": "alkis",
+    "yakin": "yakin_cm",
 }
 
-ALARM_ADLARI = {"fire": "YANGIN", "gas": "GAZ KAÇAĞI", "water": "SU BASKINI"}
+ALARM_ADLARI = {"fire": "YANGIN", "gas": "GAZ KAÇAĞI", "near": "ÇOK YAKIN"}
 
 
 # =============================================================================
@@ -167,20 +157,6 @@ def ayristir(satir: str) -> tuple:
                                "g": _tam_sayi(geri[1], "Yeşil"),
                                "b": _tam_sayi(geri[2], "Mavi")})
 
-    if komut == "fan":
-        _adet_kontrol(geri, 1, "fan 50")
-        return ("fan_ayarla", {"hiz": _tam_sayi(geri[0], "Fan hızı")})
-
-    if komut == "perde":
-        _adet_kontrol(geri, 1, "perde 100 | perde sifirla")
-        if _kelime(geri[0]) == "sifirla":
-            return ("perde_sifirla", {})
-        return ("perde_ayarla", {"konum": _tam_sayi(geri[0], "Perde konumu")})
-
-    if komut == "role":
-        _adet_kontrol(geri, 1, "role ac | role kapat")
-        return ("role_ayarla", {"acik": _ac_kapat(geri[0], "role")})
-
     if komut == "hepsini":
         _adet_kontrol(geri, 1, "hepsini kapat")
         if _kelime(geri[0]) != "kapat":
@@ -199,10 +175,6 @@ def ayristir(satir: str) -> tuple:
         _adet_kontrol(geri, 0, "sustur")
         return ("alarm_sustur", {})
 
-    if komut == "kilit":
-        _adet_kontrol(geri, 1, "kilit ac | kilit kapat")
-        return ("kilit", {"acik": _ac_kapat(geri[0], "kilit")})
-
     if komut == "lcd":
         if len(geri) < 1 or len(geri) > 3:
             raise GecersizArguman('Kullanım: lcd "ust satir" "alt satir" [saniye]')
@@ -214,7 +186,7 @@ def ayristir(satir: str) -> tuple:
         return ("lcd_yaz", argumanlar)
 
     if komut == "esik":
-        _adet_kontrol(geri, 2, "esik gaz 450   (gaz, su, yangin, yaklasma, alkis)")
+        _adet_kontrol(geri, 2, "esik gaz 450   (gaz, yangin, yakin)")
         ad = _kelime(geri[0])
         if ad not in ESIK_ADLARI:
             raise GecersizArguman(f"Bilinmeyen eşik: {geri[0]!r}. Seçenekler: {', '.join(ESIK_ADLARI)}")
@@ -236,7 +208,7 @@ def _sim_ayristir(geri: list) -> tuple:
     if alt == "sicaklik":
         _adet_kontrol(degerler, 1, "sim sicaklik 30")
         return ("sim_sicaklik", {"deger": _ondalik_sayi(degerler[0], "Sıcaklık")})
-    if alt in ("nem", "gaz", "su", "isik", "ses", "pot"):
+    if alt in ("gaz", "isik"):
         _adet_kontrol(degerler, 1, f"sim {alt} <sayı>")
         return ("sim_" + alt, {"deger": _tam_sayi(degerler[0], alt)})
     if alt == "mesafe":
@@ -244,33 +216,20 @@ def _sim_ayristir(geri: list) -> tuple:
         if _kelime(degerler[0]) == "yok":
             return ("sim_mesafe", {"deger": None})
         return ("sim_mesafe", {"deger": _tam_sayi(degerler[0], "Mesafe")})
+    if alt == "sustur":
+        _adet_kontrol(degerler, 0, "sim sustur")
+        return ("sim_sustur", {})
     if alt in ("hareket", "kapi"):
         _adet_kontrol(degerler, 1, f"sim {alt} ac | sim {alt} kapat")
         return ("sim_" + alt, {"acik": _ac_kapat(degerler[0], alt)})
-    if alt == "buton":
-        _adet_kontrol(degerler, 1, "sim buton mod | sim buton sustur")
-        hangisi = _kelime(degerler[0])
-        if hangisi == "mod":
-            return ("sim_buton", {"hangisi": "mode"})
-        if hangisi == "sustur":
-            return ("sim_buton", {"hangisi": "silence"})
-        raise GecersizArguman("Kullanım: sim buton mod | sim buton sustur")
-    if alt == "dokun":
-        if not degerler:
-            return ("sim_dokun", {"acik": None})       # kısa dokunuş
-        _adet_kontrol(degerler, 1, "sim dokun | sim dokun ac | sim dokun kapat")
-        return ("sim_dokun", {"acik": _ac_kapat(degerler[0], "dokun")})
-    if alt == "alkis":
-        _adet_kontrol(degerler, 0, "sim alkis")
-        return ("sim_alkis", {})
     if alt == "kart":
         _adet_kontrol(degerler, 1, "sim kart DEADBEEF")
         return ("sim_kart", {"uid": degerler[0]})
     if alt == "reset":
-        _adet_kontrol(degerler, 1, "sim reset nano | sim reset uno")
+        _adet_kontrol(degerler, 1, "sim reset uno")
         kart = _kelime(degerler[0])
-        if kart not in ("nano", "uno"):
-            raise GecersizArguman("Kullanım: sim reset nano | sim reset uno")
+        if kart != "uno":
+            raise GecersizArguman("Kullanım: sim reset uno")
         return ("sim_reset", {"kart": kart})
     if alt == "zaman":
         _adet_kontrol(degerler, 1, "sim zaman 60")
@@ -297,10 +256,7 @@ def _evet_hayir(deger, evet: str, hayir: str) -> str:
 
 def olay_metni(olay: dict) -> str:
     """Bir olay sözlüğünü Türkçe, okunabilir bir satıra çevirir."""
-    if olay.get("dugum") == protokol.DUGUM_NANO:
-        kaynak = "NANO"
-    else:
-        kaynak = "UNO"
+    kaynak = "UNO"
     ad = olay.get("name")
 
     if olay.get("type") == "kopru":
@@ -310,23 +266,10 @@ def olay_metni(olay: dict) -> str:
             return f"[{kaynak}] Kart yeniden başladı; kayıtlı ayarlar geri gönderildi"
         return f"[{kaynak}] Köprü olayı: {olay}"
 
-    if ad == "button":
-        if olay.get("which") == "silence":
-            metin = "'Alarmı sustur' butonuna basıldı (köprü UNO'ya susturma gönderiyor)"
-        else:
-            metin = "Mod butonuna basıldı"
-    elif ad == "touch":
-        metin = "Dokunmatik sensöre dokunuldu" if olay.get("on") else "Dokunmatik sensör bırakıldı"
-    elif ad == "pot":
-        metin = f"Potansiyometre: %{olay.get('value')}"
-    elif ad == "curtain_done":
-        metin = f"Perde hedefe ulaştı: %{olay.get('pos')}"
-    elif ad == "motion":
+    if ad == "motion":
         metin = "Hareket algılandı" if olay.get("on") else "Hareket bitti"
     elif ad == "door":
         metin = "Kapı/pencere AÇILDI" if olay.get("open") else "Kapı/pencere kapandı"
-    elif ad == "approach":
-        metin = f"Kapıya biri yaklaştı ({olay.get('dist_cm')} cm)"
     elif ad == "intrusion":
         kaynak_adi = {"motion": "hareket", "door": "kapı"}.get(olay.get("src"), olay.get("src"))
         metin = f"!!! İZİNSİZ GİRİŞ (kaynak: {kaynak_adi}) !!!"
@@ -338,8 +281,6 @@ def olay_metni(olay: dict) -> str:
             metin = f"Acil durum bitti: {tur}"
     elif ad == "rfid":
         metin = f"RFID kart okutuldu: {olay.get('uid')}"
-    elif ad == "clap":
-        metin = "Alkış algılandı"
     else:
         metin = f"Bilinmeyen olay: {olay}"
     return f"[{kaynak}] {metin}"
@@ -359,34 +300,23 @@ def _baslik(ad: str, bilgi: dict) -> str:
 
 def durum_metni(durum: dict) -> str:
     """Ev.durum() çıktısını okunabilir çok satırlı metne çevirir."""
-    satirlar = [_baslik("NANO (aktüatörler)", durum["nano"])]
-    d = durum["nano"]["durum"]
-    if d:
-        rgb = d.get("rgb") or ["-", "-", "-"]
-        satirlar.append(f"  Işık: %{d.get('light')}   RGB: {rgb[0]},{rgb[1]},{rgb[2]}   "
-                        f"Fan: %{d.get('fan')}   Röle: {_evet_hayir(d.get('relay'), 'açık', 'kapalı')}")
-        satirlar.append(f"  Perde: %{d.get('curtain')} (hedef %{d.get('curtain_target')})   "
-                        f"Dokunmatik: {_evet_hayir(d.get('touch'), 'dokunuluyor', 'yok')}   "
-                        f"Pot: %{d.get('pot')}")
-    else:
-        satirlar.append("  (henüz durum bilgisi yok)")
-
-    satirlar.append(_baslik("UNO (sensörler)", durum["uno"]))
+    satirlar = []
+    satirlar.append(_baslik("UNO", durum["uno"]))
     d = durum["uno"]["durum"]
     if d:
         sicaklik = "--" if d.get("temp") is None else f"{d.get('temp')} °C"
-        nem = "--" if d.get("hum") is None else f"%{d.get('hum')}"
-        mesafe = "ölçüm yok" if d.get("dist_cm") is None else f"{d.get('dist_cm')} cm"
+        mesafe = "--" if d.get("dist_cm") is None else f"{d.get('dist_cm')} cm"
         # Alarm kodlarını ("gas") Türkçe adlara ("GAZ KAÇAĞI") çevir.
         alarm_adlari = []
         for alarm in d.get("alarms") or []:
             alarm_adlari.append(ALARM_ADLARI.get(alarm, alarm))
         alarm_metni = ", ".join(alarm_adlari) if alarm_adlari else "yok"
-        satirlar.append(f"  Sıcaklık: {sicaklik}   Nem: {nem}   Gaz: {d.get('gas')}   "
-                        f"Su: {d.get('water')}   Ortam ışığı: %{d.get('light')}   Ses: {d.get('sound')}")
-        satirlar.append(f"  Mesafe: {mesafe}   Hareket: {_evet_hayir(d.get('motion'), 'var', 'yok')}   "
-                        f"Kapı: {_evet_hayir(d.get('door_open'), 'açık', 'kapalı')}   "
-                        f"Kilit: {_evet_hayir(d.get('lock_open'), 'açık', 'kilitli')}")
+        satirlar.append(f"  Sıcaklık: {sicaklik}   Mesafe: {mesafe}   Gaz: {d.get('gas')}   "
+                        f"Ortam ışığı: %{d.get('light')}")
+        satirlar.append(f"  Hareket: {_evet_hayir(d.get('motion'), 'var', 'yok')}   "
+                        f"Kapı: {_evet_hayir(d.get('door_open'), 'açık', 'kapalı')}")
+        rgb = d.get("rgb") or ["-", "-", "-"]
+        satirlar.append(f"  Şerit LED: ışık %{d.get('lamp')}   renk: {rgb[0]},{rgb[1]},{rgb[2]}")
         satirlar.append(f"  Güvenlik modu: {_evet_hayir(d.get('armed'), 'AÇIK', 'kapalı')}   "
                         f"Alarmlar: {alarm_metni}   "
                         f"Susturuldu: {_evet_hayir(d.get('silenced'), 'evet', 'hayır')}   "
@@ -472,46 +402,27 @@ class KomutKabugu:
         try:
             if ad == "sim_sicaklik":
                 sim.uno.sicaklik_ayarla(argumanlar["deger"])
-            elif ad == "sim_nem":
-                sim.uno.nem_ayarla(argumanlar["deger"])
-            elif ad == "sim_gaz":
-                sim.uno.gaz_ayarla(argumanlar["deger"])
-            elif ad == "sim_su":
-                sim.uno.su_ayarla(argumanlar["deger"])
-            elif ad == "sim_isik":
-                sim.uno.ortam_isigi_ayarla(argumanlar["deger"])
-            elif ad == "sim_ses":
-                sim.uno.ses_ayarla(argumanlar["deger"])
-            elif ad == "sim_alkis":
-                sim.uno.alkis()
             elif ad == "sim_mesafe":
                 sim.uno.mesafe_ayarla(argumanlar["deger"])
+            elif ad == "sim_sustur":
+                sim.uno.sustur_butonuna_bas()
+            elif ad == "sim_gaz":
+                sim.uno.gaz_ayarla(argumanlar["deger"])
+            elif ad == "sim_isik":
+                sim.uno.ortam_isigi_ayarla(argumanlar["deger"])
             elif ad == "sim_hareket":
                 sim.uno.hareket_ayarla(argumanlar["acik"])
             elif ad == "sim_kapi":
                 sim.uno.kapi_ayarla(argumanlar["acik"])
             elif ad == "sim_kart":
                 sim.uno.kart_okut(argumanlar["uid"])
-            elif ad == "sim_buton":
-                sim.nano.buton_bas(argumanlar["hangisi"])
-            elif ad == "sim_dokun":
-                if argumanlar["acik"] is None:
-                    sim.nano.dokun()
-                else:
-                    sim.nano.dokunma_ayarla(argumanlar["acik"])
-            elif ad == "sim_pot":
-                sim.nano.pot_ayarla(argumanlar["deger"])
             elif ad == "sim_reset":
                 # Geri yükleme komutlarına ve "yeniden başladı" olayına zaman tanı
                 # ki ekrana bir sonraki komuttan ÖNCE düşsünler. UNO, gerçek kart
                 # gibi hello'dan sonra ~1,2 sn meşgul olduğu ve köprü bu süreyi
                 # beklediği için UNO'da daha uzun bekliyoruz.
-                if argumanlar["kart"] == "nano":
-                    sim.nano.yeniden_baslat()
-                    bekleme = max(bekleme, 0.5)
-                else:
-                    sim.uno.yeniden_baslat()
-                    bekleme = max(bekleme, UNO_ACILIS_MESGUL_SN + 0.5)
+                sim.uno.yeniden_baslat()
+                bekleme = max(bekleme, UNO_ACILIS_MESGUL_SN + 0.5)
             elif ad == "sim_zaman":
                 sim.zamani_ilerlet(argumanlar["saniye"])
             elif ad == "sim_ekran":
@@ -558,13 +469,12 @@ def _konsolu_hazirla() -> None:
 
 def main(argv=None) -> int:
     """Programın başladığı yer. argv: komut satırı argümanları (testler için)."""
-    # argparse: "--sim", "--nano COM5" gibi argümanları okuyan hazır modül.
+    # argparse: "--sim", "--uno COM7" gibi argümanları okuyan hazır modül.
     ayristirici = argparse.ArgumentParser(
         prog="python -m akilli_ev",
         description="Akıllı Ev köprüsü — etkileşimli komut satırı")
     ayristirici.add_argument("--sim", action="store_true",
                              help="Donanım olmadan simülatörle çalış")
-    ayristirici.add_argument("--nano", help="NANO'nun portu, örn. COM5")
     ayristirici.add_argument("--uno", help="UNO'nun portu, örn. COM7")
     ayristirici.add_argument("-v", "--ayrintili", action="store_true",
                              help="Ayrıntılı log (bağlantı, tekrar deneme...)")
@@ -579,8 +489,8 @@ def main(argv=None) -> int:
         if argumanlar.sim:
             ev = Ev.simulator_ile()
         else:
-            print("Kartlara bağlanılıyor (otomatik arama birkaç saniye sürebilir)...")
-            ev = Ev.seri_porttan(argumanlar.nano, argumanlar.uno)
+            print("Karta bağlanılıyor (otomatik arama birkaç saniye sürebilir)...")
+            ev = Ev.seri_porttan(argumanlar.uno)
     except AkilliEvHatasi as hata:
         print(f"Başlatılamadı: {hata}")
         return 1
@@ -590,7 +500,7 @@ def main(argv=None) -> int:
 
     print("Akıllı Ev köprüsü hazır. Komutlar için 'yardim', çıkmak için 'cikis' yaz.")
     if argumanlar.sim:
-        print("SİMÜLASYON MODU: Gerçek kart yok, sahte NANO ve UNO kullanılıyor.")
+        print("SİMÜLASYON MODU: Gerçek kart yok, sahte UNO kullanılıyor.")
         print("Not: UNO açılıştan sonraki 60 sn 'ısınma'dadır; bu sürede gaz/yangın")
         print("alarmı ve hareket olayı üretmez. Beklemek istemezsen 'sim zaman 60' yaz.")
 

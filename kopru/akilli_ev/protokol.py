@@ -64,7 +64,7 @@ BAUD = 115200
 PROTOKOL_SURUMU = 1
 
 # Karta gönderilen bir satır (sondaki \n hariç) en fazla bu kadar bayt olabilir.
-# Arduino'nun RAM'i çok küçük (UNO/NANO'da 2 KB) olduğu için satırı tutan
+# Arduino'nun RAM'i çok küçük (UNO'da 2 KB) olduğu için satırı tutan
 # tampon sabit boyutludur; daha uzun satırı kart "too_long" ile reddeder.
 MAKS_SATIR_BAYT = 160
 
@@ -74,8 +74,7 @@ EN_KUCUK_ID = 1
 EN_BUYUK_ID = 65535
 
 # Düğüm (kart) adları: hello ve state mesajlarındaki "node" alanı.
-DUGUM_UNO = "A"   # sensörler + yerel alarm
-DUGUM_NANO = "B"  # aktüatörler (ışık, fan, perde...)
+DUGUM_UNO = "A"   # sensörler + yerel alarm + şerit LED (ışık/RGB)
 
 # 16x2 LCD'nin bir satırına sığan karakter sayısı.
 LCD_GENISLIK = 16
@@ -92,7 +91,7 @@ HATA_ACIKLAMALARI = {
 }
 
 # Acil durum alarm türleri (UNO state'indeki "alarms" dizisinde görünebilenler).
-ALARM_TURLERI = ("fire", "gas", "water")
+ALARM_TURLERI = ("fire", "gas", "near")
 
 # =============================================================================
 # 2) TÜRKÇE KARAKTER DÖNÜŞÜMÜ
@@ -175,35 +174,30 @@ class KomutSemasi:
 # Tablonun kendisi. Anahtar = komut adı (karta giden "cmd" değeri).
 # Alan adları İngilizcedir çünkü PROTOKOL.md'de öyle tanımlı.
 KOMUTLAR = {
-    # --- ortak komutlar (iki kart da) ---------------------------------------
-    "ping": KomutSemasi(dugumler=("A", "B"), alanlar={}, ardindan_durum_gelir=False),
-    "status": KomutSemasi(dugumler=("A", "B"), alanlar={}),
+    # --- ortak komutlar -------------------------------------------------------
+    "ping": KomutSemasi(dugumler=("A",), alanlar={}, ardindan_durum_gelir=False),
+    "status": KomutSemasi(dugumler=("A",), alanlar={}),
 
-    # --- Düğüm B: NANO (aktüatörler) -----------------------------------------
+    # --- Şerit LED (ışık ve ruh hâli rengi): UNO'ya bağlı ---------------------
     "light": KomutSemasi(
-        dugumler=("B",),
+        dugumler=("A",),
         alanlar={"level": Alan(int, 0, 100), "on": Alan(bool)},
         en_az_biri=("level", "on"),
     ),
     "rgb": KomutSemasi(
-        dugumler=("B",),
+        dugumler=("A",),
         alanlar={
             "r": Alan(int, 0, 255, zorunlu=True),
             "g": Alan(int, 0, 255, zorunlu=True),
             "b": Alan(int, 0, 255, zorunlu=True),
         },
     ),
-    "fan": KomutSemasi(dugumler=("B",), alanlar={"speed": Alan(int, 0, 100, zorunlu=True)}),
-    "curtain": KomutSemasi(dugumler=("B",), alanlar={"pos": Alan(int, 0, 100, zorunlu=True)}),
-    "curtain_zero": KomutSemasi(dugumler=("B",), alanlar={}),
-    "relay": KomutSemasi(dugumler=("B",), alanlar={"on": Alan(bool, zorunlu=True)}),
-    "all_off": KomutSemasi(dugumler=("B",), alanlar={}),
+    "all_off": KomutSemasi(dugumler=("A",), alanlar={}),
 
-    # --- Düğüm A: UNO (sensörler, yerel alarm) ------------------------------
+    # --- UNO: sensörler ve yerel alarm ----------------------------------------
     "arm": KomutSemasi(dugumler=("A",), alanlar={"on": Alan(bool, zorunlu=True)}),
     "siren": KomutSemasi(dugumler=("A",), alanlar={"on": Alan(bool, zorunlu=True)}),
     "silence": KomutSemasi(dugumler=("A",), alanlar={}),
-    "lock": KomutSemasi(dugumler=("A",), alanlar={"open": Alan(bool, zorunlu=True)}),
     # lcd: PROTOKOL.md l1/l2'nin zorunlu olup olmadığını açıkça söylemiyor.
     # UNO firmware'i "en az biri olsun, olmayan boş satır" diye yorumluyor;
     # biz de öyle yapıyoruz (köprü zaten ikisini de hep gönderir). LCD metni
@@ -222,12 +216,10 @@ KOMUTLAR = {
         dugumler=("A",),
         alanlar={
             "gas": Alan(int, 0, 1023),
-            "water": Alan(int, 0, 1023),
             "fire_temp": Alan(int, 0, 50),   # DHT11 en fazla 50 °C ölçebildiği için
-            "approach_cm": Alan(int, 5, 200),
-            "clap": Alan(int, 0, 1023),
+            "near_cm": Alan(int, 5, 200),    # HC-SR04 yakınlık alarmı eşiği
         },
-        en_az_biri=("gas", "water", "fire_temp", "approach_cm", "clap"),
+        en_az_biri=("gas", "fire_temp", "near_cm"),
         # Eşikler state'te görünmediği için config'ten sonra da state gelmez
         # (UNO firmware'i böyle yapıyor).
         ardindan_durum_gelir=False,

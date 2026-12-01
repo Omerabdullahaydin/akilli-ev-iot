@@ -21,7 +21,7 @@
 //    strcmp(a, b)          : iki metni karşılaştır; aynıysa 0 döner
 //    strlen(m)             : metnin uzunluğu
 //    snprintf(hedef, boyut, "kalıp", değerler...): kalıba göre metin üret,
-//         ör. "Nem%d" + 45 -> "Nem45". En fazla "boyut" kadar yazar,
+//         ör. "Gaz%d" + 45 -> "Gaz45". En fazla "boyut" kadar yazar,
 //         taşmaz (taşan kısmı keser).
 //  Sonunda _P olanlar (strcpy_P, snprintf_P) aynı işi yapar ama kalıp
 //  metni PSTR("...") ile Flash'ta tutulur, RAM harcamaz. (PSTR, F()'nin
@@ -34,12 +34,12 @@
 //  Bu yüzden ekranda şu an ne yazdığını hafızada tutuyoruz (ekrandaki1/2)
 //  ve yalnızca DEĞİŞEN satırı yeniden yazıyoruz.
 //
-//  Okuma sırası: ekran.h -> BU DOSYA -> kilit_rfid.h
+//  Okuma sırası: ekran.h -> BU DOSYA -> rfid.h
 // ============================================================================
 
 #include "ekran.h"
 #include "config.h"
-#include "sensorler.h"   // sıcaklık, nem, kapı, ısınma
+#include "sensorler.h"   // sıcaklık, kapı, ısınma
 #include "alarm.h"       // alarm türü, susturma, güvenlik modu
 
 // OZELLIK_LCD = 0 ise aşağıdaki her şey (#if ile #endif arası) derlenmez.
@@ -130,7 +130,7 @@ static void sicaklikMetni(char* hedef) {
 // ---- 1) Alarm ekranı ----
 static void alarmEkraniHazirla(char* s1, char* s2) {
     char sic[8];
-    // Öncelik: yangın > gaz > su
+    // Öncelik: yangın > gaz > yakınlık
     if (yanginAlarmi()) {
         strcpy_P(s1, PSTR("!! YANGIN !!"));
         sicaklikMetni(sic);
@@ -139,8 +139,12 @@ static void alarmEkraniHazirla(char* s1, char* s2) {
         strcpy_P(s1, PSTR("!! GAZ KACAGI !!"));
         snprintf_P(s2, LCD_SUTUN + 1, PSTR("Gaz degeri: %d"), sensor.gaz);
     } else {
-        strcpy_P(s1, PSTR("!! SU BASKINI !!"));
-        snprintf_P(s2, LCD_SUTUN + 1, PSTR("Su degeri: %d"), sensor.su);
+        strcpy_P(s1, PSTR("!! COK YAKIN !!"));
+        if (sensor.mesafeCm >= 0) {
+            snprintf_P(s2, LCD_SUTUN + 1, PSTR("Mesafe: %d cm"), sensor.mesafeCm);
+        } else {
+            strcpy_P(s2, PSTR("Mesafe: --"));
+        }
     }
 
     // Susturulduysa alt satırda kalan süreyi göster. %lu = unsigned long.
@@ -150,7 +154,7 @@ static void alarmEkraniHazirla(char* s1, char* s2) {
 }
 
 // ---- 3) Durum ekranı ----
-//   Satır 1: "Sic 24.0C Nem45%"
+//   Satır 1: "Sicaklik 24.0C"
 //   Satır 2: "Isiniyor 42 sn"  (ilk 60 sn)  veya  "Kapi:Kapali Koru"
 //            "Koru" yazısı = güvenlik modu (arm) açık.
 static void durumEkraniHazirla(char* s1, char* s2) {
@@ -158,9 +162,9 @@ static void durumEkraniHazirla(char* s1, char* s2) {
         char sic[8];
         sicaklikMetni(sic);
         // %s = metin, %d = tam sayı, %% = yüzde işaretinin kendisi
-        snprintf_P(s1, LCD_SUTUN + 1, PSTR("Sic %sC Nem%d%%"), sic, sensor.nem);
+        snprintf_P(s1, LCD_SUTUN + 1, PSTR("Sicaklik %sC"), sic);
     } else {
-        strcpy_P(s1, PSTR("Sic --.-C Nem--%"));
+        strcpy_P(s1, PSTR("Sicaklik --.-C"));
     }
 
     if (isinmaSuruyor()) {

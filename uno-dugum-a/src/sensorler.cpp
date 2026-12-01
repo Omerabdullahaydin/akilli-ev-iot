@@ -5,7 +5,7 @@
 //  BU DOSYA NE YAPAR?
 //  ------------------
 //  sensorleriGuncelle() her loop() turunda çağrılır. Her sensörün kendi
-//  "okuma zamanı" vardır (DHT 2 sn'de bir, mesafe 150 ms'de bir ...).
+//  "okuma zamanı" vardır (DHT 2 sn'de bir, analog sensörler 100 ms'de bir ...).
 //  Zamanı gelmeyen sensör atlanır, böylece fonksiyon çok çabuk biter ve
 //  kart seri portu, alarmı, ekranı da aksatmadan idare edebilir.
 //
@@ -13,8 +13,6 @@
 //    motion    : PIR hareket algıladı / hareket bitti
 //    door      : kapı açıldı / kapandı
 //    intrusion : güvenlik modu açıkken hareket veya kapı açılması
-//    approach  : kapının önüne biri yaklaştı (HC-SR04)
-//    clap      : yüksek ses (alkış)
 //
 //  millis() VE "ENGELLEMEYEN KOD" (bu projenin en önemli fikri!)
 //  ------------------------------------------------------------
@@ -62,8 +60,8 @@
 SensorVerileri sensor = {};
 
 // Eşiklerin başlangıç değerleri config.h'den gelir. Sıra, struct'taki
-// alanların sırasıyla aynıdır: gaz, su, yanginSicaklik, yaklasmaCm, alkis.
-Esikler esik = { GAZ_ESIK, SU_ESIK, YANGIN_SICAKLIK, YAKLASMA_CM, ALKIS_ESIK };
+// alanların sırasıyla aynıdır: gaz, yanginSicaklik.
+Esikler esik = { GAZ_ESIK, YANGIN_SICAKLIK, MESAFE_ESIK_CM };
 
 // DHT nesnesi. "Nesne" (object), bir kütüphanenin sunduğu "alet"tir:
 // dht.read(), dht.readTemperature() gibi fonksiyonlarını kullanırız.
@@ -76,6 +74,7 @@ static DHT dht(PIN_DHT, DHT_TIP);
 // --- Zamanlayıcılar: her sensörün en son ne zaman okunduğu ---
 static unsigned long sonDhtOkuma    = 0;
 static unsigned long sonAnalogOkuma = 0;
+static unsigned long sonMesafeOlcum = 0;
 
 // --- Isınma ---
 static bool isinmaBitti = false;
@@ -86,24 +85,6 @@ static uint8_t dhtHataSayaci = 0;   // art arda kaç kez okunamadı
 // --- Kapı (debounce için) ---
 static bool kapiSonHam = false;              // en son okunan ham (zıplayan) değer
 static unsigned long kapiSonDegisim = 0;     // ham değerin en son değiştiği an
-
-// Özelliği kapalı olan sensörün değişkenlerini hiç oluşturmuyoruz (#if).
-// Böylece RAM harcanmaz, derleyici de "kullanılmayan değişken" uyarısı vermez.
-
-// --- Mesafe / yaklaşma ---
-#if OZELLIK_MESAFE
-static unsigned long sonMesafeOlcum = 0;
-static uint8_t yakinOlcumSayaci   = 0;       // art arda kaç ölçüm eşiğin altında
-static bool    yaklasmaBildirildi = false;   // "approach" gönderildi, kişi henüz uzaklaşmadı
-#endif
-
-// --- Ses ---
-// (Tepe değerin kendisi "sensor.sesTepe" içinde durur; aşağıdakiler yardımcı.)
-#if OZELLIK_SES
-static int sesSonDeger = 0;                  // ses sensöründen EN SON okunan değer
-static unsigned long sonAlkis = 0;           // en son "clap" olayının gönderildiği an
-#endif
-
 
 // ============================================================================
 //  YARDIMCI FONKSİYONLAR
@@ -159,7 +140,7 @@ static void isinmaGuncelle(unsigned long simdi) {
 
 
 // ----------------------------------------------------------------------------
-//  DHT11: Sıcaklık ve nem (2 saniyede bir)
+//  DHT11: Sıcaklık (2 saniyede bir)
 // ----------------------------------------------------------------------------
 //  ENGELLEME UYARISI: DHT okuması yaklaşık 25 ms sürer. Bunun ~5 ms'lik
 //  kısmında kütüphane KESMELERİ (interrupt) kapatır, çünkü sensörün
@@ -183,13 +164,11 @@ static void dhtGuncelle(unsigned long simdi) {
     bool okundu = dht.read(true);
     // Az önce okunan değerleri al (tekrar sensöre gitmez, hafızadan verir).
     float t = dht.readTemperature();   // °C
-    float h = dht.readHumidity();      // %
 
     // isnan = "is not a number" (sayı değil mi?). Okuma başarısızsa
     // kütüphane NAN ("sayı değil") adlı özel bir değer döndürür.
-    if (okundu && !isnan(t) && !isnan(h)) {
+    if (okundu && !isnan(t)) {
         sensor.sicaklik   = t;
-        sensor.nem        = (int)(h + 0.5);   // en yakın tam sayıya yuvarla
         sensor.dhtGecerli = true;
         dhtHataSayaci     = 0;
     } else {
@@ -271,17 +250,14 @@ static void kapiGuncelle(unsigned long simdi) {
 
 
 // ----------------------------------------------------------------------------
-//  HC-SR04: Mesafe ve "approach" (yaklaşma) olayı  (150 ms'de bir)
+//  Analog sensörler: MQ-5 gaz, LDR ışık  (100 ms'de bir)
 // ----------------------------------------------------------------------------
-//  Nasıl çalışır? Trig ucuna 10 µs'lik bir darbe verilir. Sensör insan
-//  kulağının duyamayacağı bir ses (ultrason, 40 kHz) gönderir. Ses bir
-//  cisme çarpıp geri dönene kadar Echo ucu HIGH kalır. Bu HIGH süresini
-//  ölçeriz. Ses havada 1 cm'yi ~29 µs'de gider; gidip DÖNDÜĞÜ için
-//  1 cm mesafe ~58 µs eder. Yani: mesafe(cm) = süre(µs) / 58.
-//
-//  ENGELLEME: pulseIn() yankıyı beklerken programı durdurur. Önde cisim
-//  yoksa en fazla 25 ms (25000 µs) bekler, sonra 0 döndürür. Kesmeler
-//  açık kaldığı için seri port baytları kaybolmaz, tamponda birikir.
+//  analogRead(pin): Pindeki gerilimi ölçer, 0 (0 V) ile 1023 (5 V) arası bir
+//  tam sayı döndürür. Bir okuma yaklaşık 0,1 ms sürer.
+// HC-SR04: Trig'e 10 µs'lik darbe verilir, sensör 40 kHz ses yollar, Echo
+// pini sesin gidip gelme süresi kadar HIGH kalır. pulseIn() bu süreyi ölçer.
+// Mesafe(cm) = süre(µs) * 0.0343 / 2  (ses 343 m/sn; gidiş-dönüş olduğu için 2'ye bölünür)
+// Zaman aşımı (MESAFE_ZAMAN_ASIMI_US) dolarsa yankı yok demektir -> -1.
 static void mesafeGuncelle(unsigned long simdi) {
 #if OZELLIK_MESAFE
     if (simdi - sonMesafeOlcum < MESAFE_ARALIK_MS) {
@@ -289,63 +265,22 @@ static void mesafeGuncelle(unsigned long simdi) {
     }
     sonMesafeOlcum = simdi;
 
-    // 1) Tetik darbesi: önce 2 µs LOW (temiz başlangıç), sonra 10 µs HIGH.
-    //    delayMicroseconds() da bekler ama mikrosaniye ölçeğinde; zararsız.
     digitalWrite(PIN_TRIG, LOW);
     delayMicroseconds(2);
     digitalWrite(PIN_TRIG, HIGH);
     delayMicroseconds(10);
     digitalWrite(PIN_TRIG, LOW);
 
-    // 2) Echo ucunun HIGH kalma süresini ölç (zaman aşımı 25000 µs).
     unsigned long sure = pulseIn(PIN_ECHO, HIGH, MESAFE_ZAMAN_ASIMI_US);
-
-    // 3) Süreyi santimetreye çevir. 0 = yankı gelmedi (önde cisim yok/çok uzak).
     if (sure == 0) {
-        sensor.mesafeGecerli = false;
+        sensor.mesafeCm = -1;
     } else {
-        sensor.mesafeGecerli = true;
-        sensor.mesafeCm = (int)(sure / 58);
+        sensor.mesafeCm = (int)((sure * 343UL) / 20000UL);   // = sure*0.0343/2, tam sayı hesabı
     }
-
-    // 4) Yaklaşma mantığı
-    //    - Art arda 2 ölçüm eşiğin altındaysa bir kez "approach" gönder.
-    //      (Tek ölçüme güvenmiyoruz; HC-SR04 arada bir saçma değer verebilir.)
-    //    - Kişi "eşik + 15 cm"den uzağa gidene kadar tekrar gönderme.
-    //      (Kapının önünde duran biri için saniyede 6 kez olay gitmesin.)
-    bool yakin = sensor.mesafeGecerli && sensor.mesafeCm < esik.yaklasmaCm;
-    if (yakin) {
-        if (yakinOlcumSayaci < 2) {
-            yakinOlcumSayaci++;
-        }
-    } else {
-        yakinOlcumSayaci = 0;   // seri bozuldu, saymaya baştan başla
-    }
-
-    if (!yaklasmaBildirildi && yakinOlcumSayaci >= 2) {
-        yaklasmaBildirildi = true;
-        olayBasla(F("approach"));
-        jsonSayi(F("dist_cm"), sensor.mesafeCm);
-        jsonBitir();
-    }
-
-    // Yankı gelmemesi (ölçüm yok) de "önde kimse yok" sayılır.
-    bool uzaklasti = !sensor.mesafeGecerli ||
-                     sensor.mesafeCm > esik.yaklasmaCm + YAKLASMA_PAYI_CM;
-    if (yaklasmaBildirildi && uzaklasti) {
-        yaklasmaBildirildi = false;   // bir sonraki yaklaşma tekrar bildirilebilir
-    }
-#else
-    (void)simdi;   // mesafe sensörü kapalıyken "simdi kullanılmadı" uyarısını önler
 #endif
 }
 
 
-// ----------------------------------------------------------------------------
-//  Analog sensörler: MQ-2 gaz, su seviyesi, LDR ışık  (100 ms'de bir)
-// ----------------------------------------------------------------------------
-//  analogRead(pin): Pindeki gerilimi ölçer, 0 (0 V) ile 1023 (5 V) arası bir
-//  tam sayı döndürür. Bir okuma yaklaşık 0,1 ms sürer.
 static void analogSensorleriGuncelle(unsigned long simdi) {
     if (simdi - sonAnalogOkuma < ANALOG_ARALIK_MS) {
         return;
@@ -354,12 +289,8 @@ static void analogSensorleriGuncelle(unsigned long simdi) {
 
     // #if ... #endif: Önişlemci koşulu. Bayrak 0 ise aradaki satırlar
     // DERLENMEZ BİLE (programda hiç yer kaplamaz). Normal "if"ten farkı bu.
-#if OZELLIK_MQ2
-    sensor.gaz = analogRead(PIN_MQ2);
-#endif
-
-#if OZELLIK_SU
-    sensor.su = analogRead(PIN_SU);
+#if OZELLIK_MQ5
+    sensor.gaz = analogRead(PIN_MQ5);
 #endif
 
 #if OZELLIK_LDR
@@ -372,48 +303,6 @@ static void analogSensorleriGuncelle(unsigned long simdi) {
         yuzde = 100 - yuzde;
     }
     sensor.isik = (int)yuzde;
-#endif
-}
-
-
-// ----------------------------------------------------------------------------
-//  Ses sensörü: tepe değer ve "clap" (alkış) olayı  (her turda)
-// ----------------------------------------------------------------------------
-//  Alkış çok kısa (birkaç ms) bir ses patlamasıdır. 100 ms'de bir bakarsak
-//  kaçırabiliriz; bu yüzden ses sensörünü HER loop turunda okuyoruz.
-//
-//  "sound" (TEPE DEĞER) NASIL HESAPLANIYOR?
-//  PROTOKOL.md: "sound, son 2 saniyedeki en yüksek değerdir." Ses değeri
-//  sürekli inip çıktığı için tek bir anlık ölçüm yerine en yükseğini
-//  saklıyoruz; yoksa 2 saniyede bir gönderilen "state" kısa bir alkışı
-//  neredeyse hiç yakalayamazdı.
-//    - Burada her ölçümde: yeni değer sensor.sesTepe'den büyükse onu sakla.
-//    - seri_protokol.cpp her PERİYODİK "state"i (2 sn'de bir) gönderdikten
-//      hemen sonra sesTepesiniSifirla()'yı çağırır; yeni 2 saniye başlar.
-//  Sonuç: Her periyodik "state", tam olarak son 2 saniyenin en yüksek sesini
-//  taşır. Bir komuttan sonra (ör. "status") giden "state" ise son periyodik
-//  state'ten bu yana (en fazla 2 sn) ölçülen en yükseği gösterir.
-//  (Python simülatörü de aynı kuralı kullanır; iki taraf aynı davranır.)
-static void sesGuncelle(unsigned long simdi) {
-#if OZELLIK_SES
-    int deger = analogRead(PIN_SES);
-    sesSonDeger = deger;   // sıfırlama anında kullanmak için sakla
-
-    // a) Son periyodik state'ten bu yana görülen en yüksek değeri takip et.
-    if (deger > sensor.sesTepe) {
-        sensor.sesTepe = deger;
-    }
-
-    // b) Alkış: değer eşiği aştıysa ve son alkıştan beri 300 ms geçtiyse.
-    //    (Bir alkışın sesi birkaç ölçüm boyunca yüksek kalır; 300 ms bekleme
-    //    süresi tek alkışın 5 ayrı "clap" olarak gitmesini önler.)
-    if (deger >= esik.alkis && simdi - sonAlkis >= ALKIS_BEKLEME_MS) {
-        sonAlkis = simdi;
-        olayBasla(F("clap"));
-        jsonBitir();
-    }
-#else
-    (void)simdi;   // ses sensörü kapalıyken "simdi kullanılmadı" uyarısını önler
 #endif
 }
 
@@ -434,12 +323,7 @@ void sensorleriBaslat() {
 #endif
     pinMode(PIN_KAPI, INPUT_PULLUP);
 
-#if OZELLIK_MESAFE
-    pinMode(PIN_TRIG, OUTPUT);
-    digitalWrite(PIN_TRIG, LOW);   // digitalWrite(pin, HIGH/LOW): çıkışı 5V/0V yap
-    pinMode(PIN_ECHO, INPUT);
-#endif
-    // Analog pinler (A0..A3) için pinMode gerekmez; analogRead kendisi ayarlar.
+    // Analog pinler (A0, A2) için pinMode gerekmez; analogRead kendisi ayarlar.
 
     // Kapının açılıştaki durumunu öğren. (Açılışta "door" olayı göndermiyoruz;
     // durum zaten "state" mesajında gidecek.)
@@ -448,16 +332,15 @@ void sensorleriBaslat() {
     kapiSonDegisim  = millis();
 
     // Diğer başlangıç değerleri. dhtGecerli = false: ilk başarılı okumaya
-    // kadar sıcaklık/nem null gider (DHT11 açılışta ~1 sn hazırlanır).
+    // kadar sıcaklık null gider (DHT11 açılışta ~1 sn hazırlanır).
     sensor.dhtGecerli    = false;
     sensor.hareketVar    = false;
-    sensor.mesafeGecerli = false;
-#if OZELLIK_SES
-    // Ses tepesi 0 yerine ilk ölçümle başlasın. (loop() içinde komutlar
-    // sensörlerden ÖNCE işlendiği için, ilk turda gelen bir "status"
-    // komutu yoksa "sound":0 gibi yanlış bir değer görürdü.)
-    sesSonDeger    = analogRead(PIN_SES);
-    sensor.sesTepe = sesSonDeger;
+    sensor.mesafeCm      = -1;
+
+#if OZELLIK_MESAFE
+    pinMode(PIN_TRIG, OUTPUT);
+    pinMode(PIN_ECHO, INPUT);
+    digitalWrite(PIN_TRIG, LOW);
 #endif
 }
 
@@ -471,18 +354,6 @@ void sensorleriGuncelle() {
     kapiGuncelle(simdi);
     mesafeGuncelle(simdi);
     analogSensorleriGuncelle(simdi);
-    sesGuncelle(simdi);
-}
-
-void sesTepesiniSifirla() {
-#if OZELLIK_SES
-    // Yeni 2 saniyelik dönem başlıyor. Tepeyi 0'a değil, EN SON ölçülen
-    // değere çekiyoruz: böylece hemen ardından gelen bir "state" bile o anki
-    // gerçek ses seviyesini gösterir (0 göstermez).
-    sensor.sesTepe = sesSonDeger;
-#endif
-    // Ses sensörü kapalıysa (OZELLIK_SES = 0) yapacak bir şey yok;
-    // "sound" zaten null gönderiliyor.
 }
 
 bool isinmaSuruyor() {

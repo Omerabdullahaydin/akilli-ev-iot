@@ -9,16 +9,16 @@
 //  | fire  | gaz >= gaz eşiği VE sıcaklık >= fire_temp | bu koşul 5 sn boyunca sağlanmazsa     |
 //  |       | (ısınma bitmiş olmalı)                    |                                       |
 //  | gas   | gaz >= gaz eşiği (ısınma bitmiş olmalı)   | gaz < eşik-50 durumu 5 sn sürerse     |
-//  | water | su >= su eşiği                            | su < eşik-50 durumu 5 sn sürerse      |
+//  | near  | HC-SR04 mesafesi <= yakınlık eşiği (25 cm) | mesafe > eşik+5 cm (ya da yankı yok) 5 sn sürerse |
 //
 //  BUZZER:
 //   - Susturulmamış bir acil durum varsa kesik kesik öter:
-//       fire veya gas -> 200 ms öt / 200 ms sus  (hızlı, daha tehlikeli)
-//       yalnızca water -> 600 ms öt / 600 ms sus (yavaş)
+//       fire, gas veya near -> her 180 ms'de yüksek (1800 Hz) / alçak (1200 Hz) ses
 //   - Yoksa ve "siren" açıksa sürekli öter.
+//   - Ses tone() ile çalınır (donanım ekibinin kodundaki gibi).
 //   - Acil durum ritmi sirenden ÖNCELİKLİDİR.
 //
-//  SUSTURMA ("silence" komutu):
+//  SUSTURMA ("silence" komutu ya da D6'daki sustur butonu):
 //   - Buzzer SUSTURMA_MS (5 dk) susar, siren de kapanır.
 //   - 5 dk dolunca tehlike hâlâ sürüyorsa buzzer tekrar öter.
 //   - Bu sırada YENİ bir alarm başlarsa (ör. gaz varken yangın da başladı)
@@ -41,11 +41,11 @@
 
 
 // ============================================================================
-//  Bir acil durumun (fire / gas / water) hafızası
+//  Bir acil durumun (fire / gas) hafızası
 // ============================================================================
-//  Üç alarmın da takip edilmesi gereken bilgileri aynı: aktif mi, bitiş
+//  İki alarmın da takip edilmesi gereken bilgileri aynı: aktif mi, bitiş
 //  süresi saymaya başladı mı, ne zaman başladı. Bunu bir struct'ta topladık
-//  ve aynı struct'tan üç tane oluşturduk.
+//  ve aynı struct'tan iki tane oluşturduk.
 struct AcilDurum {
     bool aktif;                    // alarm şu an çalıyor mu
     bool bitisSayiyor;             // "bitiş koşulu" sağlanıyor ve 5 sn sayılıyor mu
@@ -55,7 +55,7 @@ struct AcilDurum {
 // = {false, false, 0}: alanlara sırayla başlangıç değeri ver.
 static AcilDurum yangin = {false, false, 0};
 static AcilDurum gaz    = {false, false, 0};
-static AcilDurum su     = {false, false, 0};
+static AcilDurum yakin  = {false, false, 0};   // HC-SR04: cisim çok yakın
 
 // Laptopun kontrol ettiği durumlar
 static bool guvenlikModu = false;     // "armed"
@@ -71,15 +71,14 @@ static unsigned long susturmaBaslangic = 0;
 //  Birkaç seçenekten yalnızca biri olabilen bir durum için okunaklı adlar
 //  tanımlar. Arka planda bunlar 0, 1, 2, 3 sayılarıdır ama kodda
 //  "BUZZER_SUREKLI" yazmak "2" yazmaktan çok daha anlaşılırdır.
-//  Buzzer her an bu dört moddan TAM OLARAK BİRİNDEDİR; buzzerGuncelle()
+//  Buzzer her an bu üç moddan TAM OLARAK BİRİNDEDİR; buzzerGuncelle()
 //  hangi modda olması gerektiğine bakıp gerekirse moda geçer. Bu da küçük
 //  bir "durum makinesi"dir (aşağıda, acilDurumuGuncelle()'nin üstünde
 //  anlatılıyor).
 enum BuzzerModu {
     BUZZER_SESSIZ,        // hiç ötme
     BUZZER_SUREKLI,       // siren: kesintisiz öt
-    BUZZER_HIZLI_KESIK,   // yangın/gaz: 200 ms öt / 200 ms sus
-    BUZZER_YAVAS_KESIK    // su: 600 ms öt / 600 ms sus
+    BUZZER_HIZLI_KESIK    // alarm: 180 ms'de bir yüksek/alçak ses
 };
 
 static BuzzerModu buzzerModu = BUZZER_SESSIZ;
@@ -91,13 +90,21 @@ static unsigned long buzzerSonDegisim = 0;     // ritimde son aç/kapa anı
 //  YARDIMCI FONKSİYONLAR
 // ============================================================================
 
-// Buzzer pinine yazar. otsun = true ise öter.
-static void buzzerYaz(bool otsun) {
-    if (otsun) {
-        digitalWrite(PIN_BUZZER, BUZZER_OTEN_SEVIYE);
+// Buzzer'ı çalar ya da susturur. tone(pin, frekans) pine o frekansta kare
+// dalga üretir (arka planda, bir zamanlayıcı ile); noTone() durdurur.
+// hz = 0 ise susar.
+static void buzzerNota(unsigned int hz) {
+    if (hz > 0) {
+        tone(PIN_BUZZER, hz);
     } else {
-        digitalWrite(PIN_BUZZER, !BUZZER_OTEN_SEVIYE);   // öten seviyenin tersi
+        noTone(PIN_BUZZER);
+        digitalWrite(PIN_BUZZER, LOW);
     }
+}
+
+// Eski ad: otsun = true -> yüksek ses, false -> sessiz.
+static void buzzerYaz(bool otsun) {
+    buzzerNota(otsun ? BUZZER_YUKSEK_HZ : 0);
 }
 
 // "alarm" olayını laptopa gönderir:  {"type":"event","name":"alarm","kind":"gas","on":true}
@@ -117,7 +124,7 @@ static void alarmOlayiGonder(FlashMetin tur, bool acik) {
 //  Her loop turunda "şu an hangi hâldeyim, geçiş koşulu sağlandı mı?" diye
 //  bakarız; delay() ile beklemeyiz.
 //
-//  Her acil durum (yangin / gaz / su) şu ÜÇ hâlden birindedir. Hâli, struct'ın
+//  Her acil durum (yangin / gaz) şu ÜÇ hâlden birindedir. Hâli, struct'ın
 //  iki alanı (aktif, bitisSayiyor) birlikte belirler:
 //
 //    [KAPALI]             aktif = false
@@ -140,14 +147,14 @@ static void alarmOlayiGonder(FlashMetin tur, bool acik) {
 // ---------------------------------------------------------------------------
 //  Tek bir acil durumu kurallara göre güncelleyen ORTAK fonksiyon
 // ---------------------------------------------------------------------------
-//  Üç alarm da aynı mantıkla çalışır; kodu üç kez yazmak yerine bir kez
-//  yazıp üç kez çağırıyoruz.
+//  İki alarm da aynı mantıkla çalışır; kodu iki kez yazmak yerine bir kez
+//  yazıp iki kez çağırıyoruz.
 //
 //  Parametreler:
-//    d            : güncellenecek alarm (yangin, gaz veya su)
+//    d            : güncellenecek alarm (yangin veya gaz)
 //    baslamaKosulu: alarmın BAŞLAMASI için gereken koşul şu an sağlanıyor mu
 //    bitisKosulu  : alarmın BİTMESİ için gereken koşul şu an sağlanıyor mu
-//    tur          : olay mesajında yazacak ad: "fire", "gas", "water"
+//    tur          : olay mesajında yazacak ad: "fire", "gas"
 //    simdi        : şu anki zaman (millis)
 //
 //  "AcilDurum& d" içindeki & işareti "referans" demektir: fonksiyona
@@ -194,14 +201,10 @@ static void acilDurumuGuncelle(AcilDurum& d, bool baslamaKosulu, bool bitisKosul
 static void buzzerGuncelle(unsigned long simdi) {
     // 1) Hangi modda olmalıyız? (Öncelik sırası yukarıdan aşağıya.)
     BuzzerModu istenen;
-    bool alarmVar = yangin.aktif || gaz.aktif || su.aktif;   // || = "veya"
+    bool alarmVar = yangin.aktif || gaz.aktif || yakin.aktif;               // || = "veya"
 
     if (alarmVar && !susturmaAktif) {                        // && = "ve"
-        if (yangin.aktif || gaz.aktif) {
-            istenen = BUZZER_HIZLI_KESIK;
-        } else {
-            istenen = BUZZER_YAVAS_KESIK;
-        }
+        istenen = BUZZER_HIZLI_KESIK;
     } else if (siren) {
         istenen = BUZZER_SUREKLI;
     } else {
@@ -219,15 +222,11 @@ static void buzzerGuncelle(unsigned long simdi) {
 
     // 3) Kesik modlarda yarım periyot dolunca aç/kapa değiştir.
     //    (delay() kullanmadan, millis() ile ritim tutuyoruz.)
-    if (buzzerModu == BUZZER_HIZLI_KESIK || buzzerModu == BUZZER_YAVAS_KESIK) {
-        unsigned long yarimPeriyot = BUZZER_YAVAS_MS;
-        if (buzzerModu == BUZZER_HIZLI_KESIK) {
-            yarimPeriyot = BUZZER_HIZLI_MS;
-        }
-        if (simdi - buzzerSonDegisim >= yarimPeriyot) {
+    if (buzzerModu == BUZZER_HIZLI_KESIK) {
+        if (simdi - buzzerSonDegisim >= BUZZER_HIZLI_MS) {
             buzzerSonDegisim = simdi;
-            buzzerOtuyor = !buzzerOtuyor;   // öten ise sus, susan ise öt
-            buzzerYaz(buzzerOtuyor);
+            buzzerOtuyor = !buzzerOtuyor;   // yüksek ses <-> alçak ses (kesik ritimde susmaz)
+            buzzerNota(buzzerOtuyor ? BUZZER_YUKSEK_HZ : BUZZER_ALCAK_HZ);
         }
     }
 }
@@ -240,6 +239,26 @@ static void buzzerGuncelle(unsigned long simdi) {
 void alarmBaslat() {
     pinMode(PIN_BUZZER, OUTPUT);
     buzzerYaz(false);   // açılışta buzzer kesinlikle sussun
+    pinMode(PIN_SUSTUR, INPUT_PULLUP);   // buton basılınca LOW okunur
+}
+
+// Sustur butonu: basıldığı an (bırakılıp tekrar basılınca yine) alarmı
+// susturur. Debounce: ham değer SUSTUR_DEBOUNCE_MS boyunca aynı kalırsa kabul edilir.
+static bool susturSonHam = false;
+static bool susturKararli = false;
+static unsigned long susturSonDegisim = 0;
+
+static void susturButonuKontrol(unsigned long simdi) {
+    bool ham = (digitalRead(PIN_SUSTUR) == LOW);
+    if (ham != susturSonHam) {
+        susturSonHam = ham;
+        susturSonDegisim = simdi;
+    } else if (ham != susturKararli && simdi - susturSonDegisim >= SUSTUR_DEBOUNCE_MS) {
+        susturKararli = ham;
+        if (ham) {
+            alarmiSustur();   // yalnızca basma anında
+        }
+    }
 }
 
 void alarmGuncelle() {
@@ -247,9 +266,9 @@ void alarmGuncelle() {
     bool isiniyor = isinmaSuruyor();
 
     // ---- Koşulları hesapla ----
-    // MQ-2 takılı değilse (OZELLIK_MQ2 = 0) veya ısınıyorsa gaz ölçümüne
+    // MQ-5 takılı değilse (OZELLIK_MQ5 = 0) veya ısınıyorsa gaz ölçümüne
     // güvenmiyoruz: gaz ve yangın alarmı başlayamaz.
-    bool gazOlcumuGuvenilir = OZELLIK_MQ2 && !isiniyor;
+    bool gazOlcumuGuvenilir = OZELLIK_MQ5 && !isiniyor;
 
     bool gazYuksek = gazOlcumuGuvenilir && sensor.gaz >= esik.gaz;
     bool gazDustu  = sensor.gaz < esik.gaz - ALARM_HISTEREZIS;
@@ -258,14 +277,18 @@ void alarmGuncelle() {
     bool yanginKosulu = gazYuksek && sensor.dhtGecerli &&
                         sensor.sicaklik >= esik.yanginSicaklik;
 
-    bool suYuksek = OZELLIK_SU && sensor.su >= esik.su;
-    bool suDustu  = sensor.su < esik.su - ALARM_HISTEREZIS;
-
-    // ---- Üç alarmı kurallarına göre güncelle ----
+    // ---- İki alarmı kurallarına göre güncelle ----
     // Yangının bitişinde histerezis yok: "koşul sağlanmıyorsa" yeterli.
     acilDurumuGuncelle(yangin, yanginKosulu, !yanginKosulu, F("fire"),  simdi);
     acilDurumuGuncelle(gaz,    gazYuksek,    gazDustu,      F("gas"),   simdi);
-    acilDurumuGuncelle(su,     suYuksek,     suDustu,       F("water"), simdi);
+
+#if OZELLIK_MESAFE
+    bool cokYakin = sensor.mesafeCm >= 0 && sensor.mesafeCm <= esik.yakinCm;
+    bool uzaklasti = sensor.mesafeCm < 0 || sensor.mesafeCm > esik.yakinCm + MESAFE_PAYI_CM;
+    acilDurumuGuncelle(yakin, cokYakin, uzaklasti, F("near"), simdi);
+#endif
+
+    susturButonuKontrol(simdi);
 
     // ---- Susturma süresi doldu mu? ----
     if (susturmaAktif && simdi - susturmaBaslangic >= SUSTURMA_MS) {
@@ -297,10 +320,10 @@ bool sirenAcik()        { return siren; }
 bool susturuldu()       { return susturmaAktif; }
 bool yanginAlarmi()     { return yangin.aktif; }
 bool gazAlarmi()        { return gaz.aktif; }
-bool suAlarmi()         { return su.aktif; }
+bool yakinAlarmi()      { return yakin.aktif; }
 
 bool herhangiAlarmVar() {
-    return yangin.aktif || gaz.aktif || su.aktif;
+    return yangin.aktif || gaz.aktif || yakin.aktif;
 }
 
 unsigned long susturmaKalanDakika() {

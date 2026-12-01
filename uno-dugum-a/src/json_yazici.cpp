@@ -93,7 +93,7 @@ void jsonDiziBasla(FlashMetin anahtar) {
 
 void jsonDiziElemani(FlashMetin deger) {
     // İlk elemandan önce virgül yok; sonrakilerin önünde virgül var:
-    // ["fire","water"]
+    // ["fire","gas"]
     if (!diziIlkEleman) {   // ! işareti "değil" demek: "ilk eleman DEĞİLSE"
         Serial.print(',');
     }
@@ -101,6 +101,14 @@ void jsonDiziElemani(FlashMetin deger) {
     Serial.print('"');
     Serial.print(deger);
     Serial.print('"');
+}
+
+void jsonDiziSayi(long deger) {
+    if (!diziIlkEleman) {
+        Serial.print(',');
+    }
+    diziIlkEleman = false;
+    Serial.print(deger);
 }
 
 void jsonDiziBitir() {

@@ -1,5 +1,5 @@
 // ============================================================================
-//  test_dht.cpp  —  DHT11 sıcaklık-nem sensörü testi
+//  test_dht.cpp  —  DHT11 sıcaklık sensörü testi (yalnızca sıcaklık kullanılır)
 // ============================================================================
 //
 //  BAĞLANTI (3 bacaklı modül):
@@ -10,9 +10,8 @@
 //   koyman gerekir; modüllerde bu direnç zaten üstündedir.)
 //
 //  NE GÖRMELİSİN?
-//    Her 2 saniyede bir:  "Sicaklik: 24.0 C   Nem: %45"
-//    Sensörü avucuna al veya üzerine hafifçe nefes ver: nem yükselmeli,
-//    sıcaklık birkaç saniyede yavaşça artmalı.
+//    Her 2 saniyede bir:  "Sicaklik: 24.0 C"
+//    Sensörü avucuna al: sıcaklık birkaç saniyede yavaşça artmalı.
 //
 //  "OKUNAMADI" YAZIYORSA:
 //    - DATA kablosu gerçekten D2'de mi?
@@ -40,8 +39,8 @@ void setup() {
     Serial.begin(SERI_HIZ);
     dht.begin();
 
-    Serial.println(F("=== TEST: DHT SICAKLIK-NEM (pin D2) ==="));
-    Serial.println(F("Her 2 saniyede bir sicaklik ve nem yazilacak."));
+    Serial.println(F("=== TEST: DHT SICAKLIK (pin D2) ==="));
+    Serial.println(F("Her 2 saniyede bir sicaklik yazilacak."));
     Serial.println(F("Sensoru avucuna al: degerler yavasca artmali."));
     Serial.println(F("Ilk okuma 2 sn sonra gelir (sensor acilista hazirlaniyor)."));
 }
@@ -53,12 +52,11 @@ void loop() {
     }
     sonOkuma = simdi;
 
-    // readTemperature(): °C döndürür. readHumidity(): % döndürür.
+    // readTemperature(): °C döndürür. (Nem bu projede kullanılmıyor.)
     // Okuma başarısızsa NAN ("sayı değil") döner; isnan() bunu yakalar.
     float sicaklik = dht.readTemperature();
-    float nem = dht.readHumidity();
 
-    if (isnan(sicaklik) || isnan(nem)) {
+    if (isnan(sicaklik)) {
         hataSayisi++;
         Serial.print(F("OKUNAMADI! Kablolari kontrol et. (toplam hata: "));
         Serial.print(hataSayisi);
@@ -69,8 +67,7 @@ void loop() {
     basariSayisi++;
     Serial.print(F("Sicaklik: "));
     Serial.print(sicaklik, 1);        // 1 ondalık basamak
-    Serial.print(F(" C   Nem: %"));
-    Serial.print(nem, 0);             // tam sayı gibi
+    Serial.print(F(" C"));
     Serial.print(F("   (basarili: "));
     Serial.print(basariSayisi);
     Serial.print(F(", hata: "));

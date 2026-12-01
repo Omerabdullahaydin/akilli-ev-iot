@@ -76,20 +76,16 @@ def test_gecersiz_id(komut_id):
     ("light", {}),                     # level veya on gerekli
     ("rgb", {"r": 1, "g": 2}),         # b eksik
     ("rgb", {"r": 256, "g": 0, "b": 0}),
-    ("fan", {"speed": True}),
-    ("fan", {}),
-    ("curtain", {"pos": 101}),
-    ("relay", {"on": "true"}),
+    ("fan", {"speed": 50}),            # artık olmayan komut
+    ("curtain", {"pos": 50}),          # artık olmayan komut
+    ("lock", {"open": True}),          # artık olmayan komut
     ("arm", {}),
-    ("lock", {"open": 0}),
     ("lcd", {"sec": 5}),               # l1 veya l2'den en az biri olmalı
     ("lcd", {"l1": "a", "l2": "b", "sec": 0}),
     ("lcd", {"l1": "a", "l2": "b", "sec": 61}),
     ("lcd", {"l1": 5, "l2": "b"}),
     ("config", {}),                    # en az bir eşik
     ("config", {"fire_temp": 51}),     # DHT11 en fazla 50
-    ("config", {"approach_cm": 4}),
-    ("config", {"approach_cm": 201}),
     ("config", {"gas": 1024}),
     ("light", {"level": 5, "levle": 6}),   # tanımsız alan (yazım hatası)
 ])
@@ -107,33 +103,27 @@ def test_gecersiz_alanlar(cmd, alanlar):
     ("light", {"level": 30, "on": True}),
     ("light", {"level": 30, "room": "salon"}),   # room alanına izin var
     ("rgb", {"r": 0, "g": 255, "b": 128}),
-    ("fan", {"speed": 0}),
-    ("curtain", {"pos": 100}),
-    ("curtain_zero", {}),
-    ("relay", {"on": True}),
     ("all_off", {}),
     ("arm", {"on": True}),
     ("siren", {"on": False}),
     ("silence", {}),
-    ("lock", {"open": True}),
     ("lcd", {"l1": "a", "l2": ""}),
     ("lcd", {"l1": "yalniz ust"}),
     ("lcd", {"l2": "yalniz alt"}),
     ("lcd", {"l1": "a", "l2": "b", "sec": 60}),
-    ("config", {"gas": 0, "water": 1023, "fire_temp": 50, "approach_cm": 5, "clap": 600}),
+    ("config", {"gas": 0, "fire_temp": 50}),
 ])
 def test_gecerli_alanlar(cmd, alanlar):
     protokol.komut_dogrula(cmd, alanlar)   # hata fırlatmamalı
 
 
 def test_komut_dugumleri_protokole_uygun():
-    # PROTOKOL.md: NANO komutları yalnız B'de, UNO komutları yalnız A'da, ping/status ikisinde.
-    for cmd in ("light", "rgb", "fan", "curtain", "curtain_zero", "relay", "all_off"):
-        assert protokol.KOMUTLAR[cmd].dugumler == ("B",)
-    for cmd in ("arm", "siren", "silence", "lock", "lcd", "config"):
+    # Tek kart var (UNO = "A"): bütün komutlar yalnız A'ya gider.
+    for cmd in ("light", "rgb", "all_off", "arm", "siren", "silence", "lcd", "config",
+                "ping", "status"):
         assert protokol.KOMUTLAR[cmd].dugumler == ("A",)
-    for cmd in ("ping", "status"):
-        assert set(protokol.KOMUTLAR[cmd].dugumler) == {"A", "B"}
+    for cmd in ("fan", "curtain", "curtain_zero", "relay", "lock"):
+        assert cmd not in protokol.KOMUTLAR
 
 
 # ----------------------------------------------------------------- çözme

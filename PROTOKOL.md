@@ -1,6 +1,6 @@
 # Seri Haberleşme Protokolü (sürüm 1)
 
-Laptop (beyin) ile iki Arduino kartı arasındaki ortak sözleşme. Firmware, Python köprüsü ve simülatör **bu dosyaya birebir uyar**. Bir şeyi değiştirirsen önce burayı güncelle.
+Laptop (beyin) ile Arduino UNO arasındaki ortak sözleşme. (Projede tek kart var: UNO, düğüm `"A"`. Eski NANO kartı donanım listesinde olmadığı için kaldırıldı; ışık ve RGB artık UNO'ya bağlı şerit LED ile yapılır.) Firmware, Python köprüsü ve simülatör **bu dosyaya birebir uyar**. Bir şeyi değiştirirsen önce burayı güncelle.
 
 ## 1. Genel kurallar
 
@@ -32,14 +32,14 @@ Her mesajda `type` alanı bulunur.
 |---|---|
 | `hello` | Kart açıldığında bir kez gönderilir. |
 | `ack` | Her komuta **tam olarak bir** yanıt. |
-| `state` | `status` komutundan sonra, durumu değiştiren her başarılı komuttan sonra ve (yalnızca UNO) her 2 saniyede bir. |
+| `state` | `status` komutundan sonra, durumu değiştiren her başarılı komuttan sonra ve her 2 saniyede bir. |
 | `event` | Bir olay olduğunda (buton, hareket, alarm…). |
 
 ### hello
 ```json
-{"type":"hello","node":"B","fw":"1.0.0","proto":1}
+{"type":"hello","node":"A","fw":"1.0.0","proto":1}
 ```
-`node` değeri UNO için `"A"`, NANO için `"B"`.
+`node` değeri UNO için `"A"`dır.
 
 ### ack
 ```json
@@ -58,47 +58,14 @@ Her mesajda `type` alanı bulunur.
 
 **Sıra:** Komut durumu değiştiriyorsa kart önce `ack`, hemen ardından `state` gönderir.
 
-## 4. Ortak komutlar (iki kart da)
+## 4. Ortak komutlar
 
 | Komut | Alanlar | Etki |
 |---|---|---|
 | `ping` | — | Yalnızca `ack` döner. |
 | `status` | — | `ack` + `state` döner. |
 
-## 5. Düğüm B: NANO (aktüatörler)
-
-### Komutlar
-
-| Komut | Alanlar | Etki |
-|---|---|---|
-| `light` | `level` 0–100 (isteğe bağlı), `on` bool (isteğe bağlı) | Beyaz LED parlaklığı. `level` varsa o kullanılır (0 = kapalı). `level` yoksa ve `on:true` ise son sıfır olmayan parlaklık kullanılır (ilk açılışta 100). `on:false` ise 0 olur. İkisi de yoksa `bad_arg`. |
-| `rgb` | `r`, `g`, `b` 0–255 (üçü de zorunlu) | Ruh hâli RGB LED'i. |
-| `fan` | `speed` 0–100 | Fan hızı. 0 dışındaki değerler `FAN_MIN_PWM`–255 aralığına ölçeklenir. Fan dururken çalıştırılırsa 150 ms tam güçle "kick-start" yapılır. |
-| `curtain` | `pos` 0–100 | Perdeyi hedef konuma götürür (0 = kapalı, 100 = açık). Hareket arka planda sürer, `ack` hemen döner. Hedefe varınca `curtain_done` olayı gelir. |
-| `curtain_zero` | — | Motoru hareket ettirmeden mevcut konumu 0 (kapalı) kabul eder. Kalibrasyon için kullanılır. |
-| `relay` | `on` bool | Röle. Modül "low level" tetiklemelidir: LOW = çekili. |
-| `all_off` | — | Işık 0, RGB 0,0,0, fan 0, röle kapalı. Perdeye dokunmaz. |
-
-### state
-```json
-{"type":"state","node":"B","light":80,"rgb":[255,120,0],"fan":60,"curtain":40,"curtain_target":100,"relay":false,"touch":false,"pot":57}
-```
-- `curtain`: o anki konum (0–100), `curtain_target`: hedef.
-- `pot`: potansiyometre 0–100. `touch`: dokunmatik sensöre dokunuluyor mu.
-
-### Olaylar
-```json
-{"type":"event","name":"button","which":"mode"}
-{"type":"event","name":"button","which":"silence"}
-{"type":"event","name":"touch","on":true}
-{"type":"event","name":"pot","value":57}
-{"type":"event","name":"curtain_done","pos":100}
-```
-- `button`: Butonlara basıldığı an bir kez gönderilir (debounce 30 ms). `mode` = Buton 1 (A1), `silence` = Buton 2 (A5).
-- `pot`: Değer bir önceki gönderilenden en az 3 farklıysa gönderilir, en sık 150 ms'de bir.
-- **Not:** NANO bu olaylara kendisi tepki vermez, kararı laptop verir. Örneğin `silence` butonuna basılınca köprü UNO'ya `silence` komutunu yollar.
-
-## 6. Düğüm A: UNO (sensörler, yerel alarm)
+## 5. Düğüm A: UNO (sensörler, yerel alarm, şerit LED)
 
 ### Komutlar
 
@@ -107,33 +74,33 @@ Her mesajda `type` alanı bulunur.
 | `arm` | `on` bool | Güvenlik modunu açar/kapatır. Açıkken hareket veya kapı açılması `intrusion` olayı üretir. |
 | `siren` | `on` bool | Laptop'un istediği siren (örn. izinsiz giriş). Sürekli öter. |
 | `silence` | — | Acil durum alarmını `SUSTURMA_MS` (varsayılan 5 dk) boyunca susturur ve sireni kapatır. Süre bitince tehlike hâlâ sürüyorsa buzzer tekrar öter. |
-| `lock` | `open` bool | Servo kilit göstergesi. `OZELLIK_SERVO=0` ise `disabled`. |
+| `light` | `level` 0–100 (isteğe bağlı), `on` bool (isteğe bağlı) | Şerit LED'i beyaz ışık yapar. `level` varsa o kullanılır (0 = kapalı). `level` yoksa ve `on:true` ise son sıfır olmayan parlaklık kullanılır (ilk açılışta 100). `on:false` ise 0 olur. İkisi de yoksa `bad_arg`. Üç renk kanalı da aynı değeri alır. |
+| `rgb` | `r`, `g`, `b` 0–255 (üçü de zorunlu) | Şerit LED'in ruh hâli rengi. Şerit tek olduğu için `light` ile `rgb` aynı şeridi sürer; en son gelen komut geçerlidir. |
+| `all_off` | — | Şerit LED'i kapatır (0,0,0). "Son sıfır olmayan parlaklık" unutulmaz. |
 | `lcd` | `l1`, `l2` metin (en fazla 16 karakter, fazlası kesilir), `sec` 1–60 (isteğe bağlı, varsayılan 10) | LCD'de geçici mesaj gösterir, sonra durum ekranına döner. Alarm varsa alarm ekranı her zaman önceliklidir. `OZELLIK_LCD=0` ise `disabled`. |
-| `config` | `gas` 0–1023, `water` 0–1023, `fire_temp` 0–50, `approach_cm` 5–200, `clap` 0–1023 (hepsi isteğe bağlı, en az biri olmalı) | Eşikleri çalışırken değiştirir (kalibrasyon için). Kalıcı değildir; kart yeniden başlayınca `config.h` değerlerine döner. |
+| `config` | `gas` 0–1023, `fire_temp` 0–50, `near_cm` 5–200 (hepsi isteğe bağlı, en az biri olmalı) | Eşikleri çalışırken değiştirir (kalibrasyon için). Kalıcı değildir; kart yeniden başlayınca `config.h` değerlerine döner. |
 
 ### state (her 2 saniyede bir ve komutlardan sonra)
 ```json
-{"type":"state","node":"A","temp":24.0,"hum":45,"motion":false,"door_open":false,"dist_cm":123,"gas":312,"water":20,"light":64,"sound":80,"armed":false,"alarms":[],"silenced":false,"siren":false,"lock_open":false,"warming":false}
+{"type":"state","node":"A","temp":24.0,"dist_cm":120,"motion":false,"door_open":false,"gas":312,"light":64,"armed":false,"alarms":[],"silenced":false,"siren":false,"lamp":0,"rgb":[0,0,0],"warming":false}
 ```
-- `temp` (°C, ondalıklı), `hum` (%, tam sayı). DHT11 art arda 3 kez okunamazsa ikisi de `null` olur.
-- `dist_cm`: HC-SR04 ölçümü yoksa (zaman aşımı) `null`.
-- `gas`, `water`, `sound`: ham analog değer (0–1023). `sound`, son 2 saniyedeki en yüksek değerdir.
-- `light`: LDR'den gelen ortam ışığı (0–100).
-- `alarms`: aktif acil durumlar. `"fire"`, `"gas"`, `"water"` değerlerini alabilir, boş da olabilir.
-- `warming`: Açılıştan sonraki ilk `ISINMA_MS` (60 sn) boyunca `true` olur. Bu sürede PIR ve MQ-2 güvenilmez kabul edilir: hareket olayları ve gaz/yangın alarmları üretilmez.
+- `temp` (°C, ondalıklı). DHT11 art arda 3 kez okunamazsa `null` olur. Nem ölçülmez.
+- `dist_cm`: HC-SR04 mesafesi (cm, tam sayı). Yankı gelmezse (önde cisim yok) `null`.
+- `gas`: MQ-5 ham analog değeri (0–1023).
+- `light`: LDR'den gelen ortam ışığı (0–100). Şerit LED'in kendi durumu `lamp` ve `rgb` alanlarındadır.
+- `lamp`: şeridin beyaz ışık seviyesi (0–100). En parlak renk kanalından hesaplanır. `rgb`: şeridin şu anki `[r,g,b]` rengi.
+- `alarms`: aktif acil durumlar. `"fire"`, `"gas"`, `"near"` değerlerini alabilir, boş da olabilir.
+- `warming`: Açılıştan sonraki ilk `ISINMA_MS` (60 sn) boyunca `true` olur. Bu sürede PIR ve MQ-5 güvenilmez kabul edilir: hareket olayları ve gaz/yangın alarmları üretilmez.
 - Derlemede kapatılmış sensörlerin alanları `null` gönderilir.
 
 ### Olaylar
 ```json
 {"type":"event","name":"motion","on":true}
 {"type":"event","name":"door","open":true}
-{"type":"event","name":"approach","dist_cm":25}
 {"type":"event","name":"intrusion","src":"motion"}
 {"type":"event","name":"alarm","kind":"gas","on":true}
 {"type":"event","name":"rfid","uid":"DEADBEEF"}
-{"type":"event","name":"clap"}
 ```
-- `approach`: Mesafe `approach_cm` eşiğinin altına art arda 2 ölçüm düşünce bir kez gönderilir. Kişi `approach_cm + 15` cm'nin ötesine geçmeden tekrar gönderilmez. Laptop bu olayı "eve biri geldi, şifre iste" diye yorumlar.
 - `intrusion`: Yalnızca `armed` açıkken gelir. `src` değeri `"motion"` veya `"door"` olur.
 - `alarm`: Acil durum başladığında `on:true`, bittiğinde `on:false`.
 - `rfid`: Kart okutulunca gelir. Aynı kart 2 saniye içinde tekrar okutulursa yeniden gönderilmez. UID'yi doğrulamak laptopun (Modül 5) işidir.
@@ -144,10 +111,16 @@ Her mesajda `type` alanı bulunur.
 |---|---|---|
 | `fire` | `gas ≥ gas eşiği` **ve** `temp ≥ fire_temp` (ısınma bitmiş olmalı) | Koşul 5 sn boyunca sağlanmazsa |
 | `gas` | `gas ≥ gas eşiği` (ısınma bitmiş olmalı) | `gas < eşik − 50` durumu 5 sn sürerse |
-| `water` | `water ≥ water eşiği` | `water < eşik − 50` durumu 5 sn sürerse |
+| `near` | `dist_cm ≤ near_cm` (varsayılan 25; ısınma beklenmez) | `dist_cm > near_cm + 5` ya da yankı yok durumu 5 sn sürerse |
 
 - Yangın varken gaz alarmı ayrıca listelenmez; `alarms` dizisinde yalnızca `fire` görünür.
-- **Buzzer:** Bastırılmamış (susturulmamış) bir acil durum varsa kesik kesik öter: `fire` ve `gas` için 200 ms aç / 200 ms kapa, `water` için 600/600. `siren` açıksa sürekli öter. Acil durum ritmi sirenden önceliklidir.
-- **LCD:** Alarm sürerken `!! YANGIN !!`, `!! GAZ KACAGI !!` veya `!! SU BASKINI !!` yazısı gösterilir.
-- **Susturma:** Yeni bir acil durum türü başlarsa susturma iptal olur ve buzzer yeniden öter.
+- **Buzzer:** Bastırılmamış (susturulmamış) bir acil durum varsa alarm sesiyle öter (`fire`, `gas`, `near` için 1800 Hz / 1200 Hz, 180 ms'de bir değişir). `siren` açıksa sürekli öter. Acil durum ritmi sirenden önceliklidir.
+- **LCD:** Alarm sürerken `!! YANGIN !!`, `!! GAZ KACAGI !!` veya `!! COK YAKIN !!` yazısı gösterilir.
+- **Susturma:** `sustur` komutu ya da D6'daki fiziksel buton. Yeni bir acil durum türü başlarsa susturma iptal olur ve buzzer yeniden öter.
 - DHT11 yalnızca 0–50 °C ölçebildiği için `fire_temp` en fazla 50 olabilir (varsayılan 45).
+
+## 6. Kaldırılan komutlar (sürüm notu)
+
+Donanım listesinde NANO, röle, fan, step motor ve servo olmadığı için şu komutlar protokolden çıkarıldı: `fan`, `curtain`, `curtain_zero`, `relay`, `lock`. Ayrıca butonlar, dokunmatik sensör ve potansiyometre olayları (`button`, `touch`, `pot`, `curtain_done`) artık yoktur. Alarmı susturmak için `silence` komutu laptoptan gönderilir.
+
+MQ-5 sensörü LPG ve doğal gaza duyarlıdır (duman için ayrıca ayarlanmamıştır); `gas` eşiği gerçek ölçüme göre `config` komutuyla kalibre edilmelidir.

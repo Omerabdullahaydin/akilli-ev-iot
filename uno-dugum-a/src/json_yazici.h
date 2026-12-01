@@ -93,6 +93,10 @@ void jsonBos(FlashMetin anahtar);
 //   jsonDiziBasla(F("alarms"));  jsonDiziElemani(F("fire"));  jsonDiziBitir();
 void jsonDiziBasla(FlashMetin anahtar);
 void jsonDiziElemani(FlashMetin deger);
+
+// Sayı dizisi elemanı:  ,"rgb":[255,120,0]
+//   jsonDiziBasla(F("rgb"));  jsonDiziSayi(255);  jsonDiziSayi(120);  jsonDiziBitir();
+void jsonDiziSayi(long deger);
 void jsonDiziBitir();
 
 // Mesajı bitirir:  }  ve satır sonu "\n"

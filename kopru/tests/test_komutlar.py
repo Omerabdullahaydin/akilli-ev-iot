@@ -14,18 +14,16 @@ from akilli_ev.hatalar import GecersizArguman, IzinYok, OnayGerekli
 
 def test_izinli_komut_calisir(ev):
     komutlar.calistir(ev, "isik_ayarla", {"seviye": 80})
-    assert ev.simulasyon.nano.isik == 80
+    assert ev.simulasyon.uno.serit_seviyesi() == 80
     komutlar.calistir(ev, "rgb_ayarla", {"r": 1, "g": 2, "b": 3})
-    assert ev.simulasyon.nano.rgb == [1, 2, 3]
-    komutlar.calistir(ev, "fan_ayarla", {"hiz": 25})
-    assert ev.simulasyon.nano.fan == 25
+    assert ev.simulasyon.uno.rgb == [1, 2, 3]
     komutlar.calistir(ev, "hepsini_kapat")
-    assert ev.simulasyon.nano.fan == 0
+    assert ev.simulasyon.uno.rgb == [0, 0, 0]
 
 
 def test_durum_oku_sozluk_dondurur(ev):
     sonuc = komutlar.calistir(ev, "durum_oku", {})
-    assert "nano" in sonuc and "uno" in sonuc
+    assert "uno" in sonuc and "nano" not in sonuc
 
 
 @pytest.mark.parametrize("ad", ["kapiyi_ac", "os.system", "", "__init__", "Isik_Ayarla"])
@@ -42,11 +40,11 @@ def test_listede_olmayan_komut(ev, ad):
     ("isik_ayarla", {"parlaklik": 50}),          # uydurma argüman adı
     ("isik_ayarla", {"seviye": 50, "oda": "mutfak"}),  # bilinmeyen oda
     ("rgb_ayarla", {"r": 1, "g": 2}),            # eksik zorunlu argüman
-    ("fan_ayarla", {"hiz": -1}),
-    ("role_ayarla", {"acik": "evet"}),
+    ("rgb_ayarla", {"r": 256, "g": 0, "b": 0}),
+    ("siren", {"acik": "evet"}),
     ("lcd_yaz", {"satir1": "x", "sure": 99}),
     ("lcd_yaz", {"satir1": "x" * 100}),
-    ("kilit", {"acik": 1}),                      # kritik olsa da önce argüman kontrolü
+    ("siren", {"acik": 1}),                      # kritik olsa da önce argüman kontrolü
     ("esik_ayarla", {}),
 ])
 def test_gecersiz_arguman(ev, ad, argumanlar):
@@ -56,11 +54,10 @@ def test_gecersiz_arguman(ev, ad, argumanlar):
 
 def test_argumanlar_sozluk_olmali(ev):
     with pytest.raises(GecersizArguman):
-        komutlar.calistir(ev, "fan_ayarla", [50])
+        komutlar.calistir(ev, "isik_ayarla", [50])
 
 
 @pytest.mark.parametrize("ad, argumanlar", [
-    ("kilit", {"acik": True}),
     ("alarm_sustur", {}),
     ("guvenlik_modu", {"acik": False}),
     ("siren", {"acik": True}),
@@ -81,14 +78,14 @@ def test_onay_yalnizca_gercek_bool_olabilir(ev, onay):
     uno = ev.simulasyon.uno
     once = len(uno.alinan_komutlar)
     with pytest.raises(GecersizArguman):
-        komutlar.calistir(ev, "kilit", {"acik": True}, onaylandi=onay)
+        komutlar.calistir(ev, "siren", {"acik": True}, onaylandi=onay)
     assert len(uno.alinan_komutlar) == once      # karta hiçbir şey gitmedi
-    assert uno.kilit_acik is False
+    assert uno.siren is False
 
 
 def test_kritik_komut_onayla_calisir(ev):
-    komutlar.calistir(ev, "kilit", {"acik": True}, onaylandi=True)
-    assert ev.simulasyon.uno.kilit_acik is True
+    komutlar.calistir(ev, "siren", {"acik": True}, onaylandi=True)
+    assert ev.simulasyon.uno.siren is True
     komutlar.calistir(ev, "guvenlik_modu", {"acik": True}, onaylandi=True)
     assert ev.simulasyon.uno.armed is True
 
@@ -98,7 +95,7 @@ def test_kritik_bayraklari():
     for ad, tanim in komutlar.IZINLI_KOMUTLAR.items():
         if tanim.kritik:
             kritikler.add(ad)
-    assert {"kilit", "alarm_sustur", "guvenlik_modu", "siren"} <= kritikler
+    assert {"alarm_sustur", "guvenlik_modu", "siren"} <= kritikler
     assert "isik_ayarla" not in kritikler
 
 
@@ -115,6 +112,6 @@ def test_llm_arac_tanimlari():
     isik = araclar[adlar.index("isik_ayarla")]
     assert isik["parameters"]["properties"]["seviye"] == {
         "type": "integer", "description": "Parlaklik yuzdesi, 0-100", "minimum": 0, "maximum": 100}
-    kilit = araclar[adlar.index("kilit")]
-    assert "KRITIK" in kilit["description"]
-    assert kilit["parameters"]["required"] == ["acik"]
+    siren = araclar[adlar.index("siren")]
+    assert "KRITIK" in siren["description"]
+    assert siren["parameters"]["required"] == ["acik"]

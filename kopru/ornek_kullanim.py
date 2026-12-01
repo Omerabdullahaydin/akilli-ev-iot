@@ -27,7 +27,7 @@ def olay_geldi(olay: dict) -> None:
     """Her olayda köprü bu fonksiyonu çağırır (olay dağıtıcı thread'inde).
 
     Gerçek projede burada senaryo motoru karar verir; örneğin:
-      * "approach" -> sesli asistan "Hoş geldiniz, şifrenizi söyler misiniz?"
+      * "rfid" -> kart okundu, şifre/güvenlik modülüne sor
       * "intrusion" -> mobil uygulamaya bildirim + siren
       * "alarm" (gas) -> mobil uygulamaya acil bildirim
     """
@@ -62,29 +62,28 @@ def main() -> None:
         print("2) Doğrudan Ev metotları (mobil API veya senaryo motoru böyle kullanabilir):")
         ev.isik_ayarla(seviye=70)
         ev.rgb_ayarla(255, 80, 0)        # turuncu
-        ev.fan_ayarla(40)
         ev.lcd_yaz("Hoş geldiniz", "Akıllı Ev")
-        print("   ışık, RGB, fan ve LCD ayarlandı")
+        print("   ışık, RGB ve LCD ayarlandı")
 
         print("3) Yapay zekâ kararları (izin listesi üzerinden):")
-        yapay_zeka_karari_uygula(ev, "perde_ayarla", {"konum": 50})
+        yapay_zeka_karari_uygula(ev, "rgb_ayarla", {"r": 0, "g": 120, "b": 255})
         yapay_zeka_karari_uygula(ev, "isik_ayarla", {"seviye": 150})        # hatalı değer
         yapay_zeka_karari_uygula(ev, "kapiyi_patlat", {})                   # uydurma komut
-        yapay_zeka_karari_uygula(ev, "kilit", {"acik": True})               # onaysız kritik
-        yapay_zeka_karari_uygula(ev, "kilit", {"acik": True}, kullanici_onayi=True)
+        yapay_zeka_karari_uygula(ev, "siren", {"acik": True})               # onaysız kritik
+        yapay_zeka_karari_uygula(ev, "siren", {"acik": True}, kullanici_onayi=True)
 
         print("4) Simülasyonda gaz kaçağı (sahte sensörler sadece simülasyonda var):")
         sim = ev.simulasyon
         sim.zamani_ilerlet(61)           # UNO'nun 60 sn ısınmasını atla
-        sim.uno.gaz_ayarla(750)          # MQ-2 yüksek değer okusun
+        sim.uno.gaz_ayarla(750)          # MQ-5 yüksek değer okusun
         time.sleep(0.3)                  # olayların ekrana düşmesi için kısa bekleme
-        print("   NANO'daki 'alarmı sustur' butonuna basılıyor...")
-        sim.nano.buton_bas("silence")    # köprü UNO'ya silence'ı kendisi gönderir
+        print("   Alarm susturuluyor (kritik komut, onaylı)...")
+        yapay_zeka_karari_uygula(ev, "alarm_sustur", {}, kullanici_onayi=True)
         time.sleep(0.3)
 
         print("5) Evin durumu:")
         durum = ev.durum(tazele=True)
-        print("   NANO:", durum["nano"]["durum"])
+        print("   Şerit LED:", durum["uno"]["durum"]["lamp"], durum["uno"]["durum"]["rgb"])
         print("   UNO alarmlar:", durum["uno"]["durum"]["alarms"],
               "susturuldu:", durum["uno"]["durum"]["silenced"])
 

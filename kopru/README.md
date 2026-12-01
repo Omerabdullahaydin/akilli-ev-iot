@@ -1,11 +1,11 @@
-# Köprü (`kopru/`) — Laptop ile Arduino kartları arasındaki Python köprüsü
+# Köprü (`kopru/`) — Laptop ile Arduino UNO arasındaki Python köprüsü
 
 Bu klasör, **Modül 2: Akıllı Ev ve IoT Kontrol**'ün laptopta çalışan kısmıdır.
 Yapay zekâ (Modül 1), mobil uygulama API'si (Modül 4) ve senaryo motoru evdeki
-cihazlara **sadece bu köprü üzerinden** ulaşır. Köprü de kartlarla USB seri port
+cihazlara **sadece bu köprü üzerinden** ulaşır. Köprü de UNO ile USB seri port
 üzerinden, `PROTOKOL.md`'deki kurallara göre konuşur.
 
-Elinde henüz donanım yoksa sorun değil: köprünün içinde iki kartın
+Elinde henüz donanım yoksa sorun değil: köprünün içinde UNO'nun
 **simülatörü** var. Firmware'in protokol davranışını (ack/state/event, hata kodları,
 alarm kuralları, DHT11'in 2 sn'de bir okunması, LCD'de yazan metin, UNO'nun açılışta
 ~1,2 sn meşgul olması) taklit eder; bilerek taklit etmediği birkaç küçük fark 13.
@@ -25,20 +25,19 @@ demek olacak.
  │          ▼                     ▼                    ▼             │
  │   komutlar.calistir()  ──►  Ev (ev.py)  ◄── olay_dinle()          │
  │   (izin listesi)              │      │                            │
- │                       Dugum "nano"  Dugum "uno"   (dugum.py)      │
- │                               │      │                            │
+ │                                  Dugum "uno"      (dugum.py)      │
+ │                                      │                            │
  │                     SeriTasima / SimTasima        (tasima.py)     │
- └───────────────────────────────┼──────┼────────────────────────────┘
-                     USB kablosu │      │ USB kablosu
-                                 ▼      ▼
-                   Arduino NANO (B)    Arduino UNO (A)
-                   ışık, RGB, fan,     sensörler, yerel alarm,
-                   perde, röle,        LCD, servo kilit, RFID
-                   butonlar
+ └──────────────────────────────────────┼────────────────────────────┘
+                                        │ USB kablosu
+                                        ▼
+                              Arduino UNO (A)
+                              sensörler, yerel alarm, LCD, RFID,
+                              şerit LED (ışık + RGB)
 ```
 
-Simülasyonda USB kabloları ve kartlar yerine bellekteki `SimNano` ve `SimUno`
-nesneleri vardır (`simulator.py`). Yukarıdaki diğer her katman aynen çalışır.
+Simülasyonda USB kabloları ve kartlar yerine bellekteki `SimUno`
+nesnesi vardır (`simulator.py`). Yukarıdaki diğer her katman aynen çalışır.
 
 ---
 
@@ -77,7 +76,7 @@ kopru/
 │   ├── __init__.py         ← paketin girişi; "from akilli_ev import Ev" bunu sağlar
 │   ├── hatalar.py          ← bütün hata türleri (ZamanAsimi, OnayGerekli, ...)
 │   ├── protokol.py         ← PROTOKOL.md'nin Python hâli: sabitler, kodla/çöz/doğrula
-│   ├── simulator.py        ← sahte NANO ve UNO (donanımsız deneme için)
+│   ├── simulator.py        ← sahte UNO (donanımsız deneme için)
 │   ├── tasima.py           ← baytları taşıyan katman: SeriTasima, SimTasima, port bulma
 │   ├── dugum.py            ← tek kartla konuşma: thread, id, ack, tekrar deneme, yeniden bağlanma
 │   ├── ev.py               ← dış dünyaya açılan Ev sınıfı (cephe)
@@ -87,7 +86,7 @@ kopru/
     ├── conftest.py         ← ortak hazırlıklar (fixture'lar)
     ├── yardimcilar.py      ← testlerin ortak küçük fonksiyonları (bekle, olay_var_mi)
     ├── test_protokol.py    ← kodlama/çözme/doğrulama
-    ├── test_simulator.py   ← sahte kartlar PROTOKOL.md'ye uyuyor mu (alarm, perde, ...)
+    ├── test_simulator.py   ← sahte kartlar PROTOKOL.md'ye uyuyor mu (alarm, şerit LED, ...)
     ├── test_dugum.py       ← id, ack, tekrar deneme, ret, kopma/yeniden bağlanma
     ├── test_ev.py          ← Ev + simülatör uçtan uca, geri yükleme, kilitlenme testi
     ├── test_komutlar.py    ← izin listesi (IzinYok, GecersizArguman, OnayGerekli)
@@ -106,7 +105,7 @@ kullanır; böylece bir katmanı değiştirince diğerleri etkilenmez.
 
 1. `akilli_ev/hatalar.py` — en kısa dosya; istisna (exception) ve sınıf kavramı.
 2. `akilli_ev/protokol.py` — `KOMUTLAR` tablosunu `PROTOKOL.md` ile yan yana oku.
-3. `akilli_ev/simulator.py` — `Saat`, sonra `SimKart`, `SimNano`, `SimUno`.
+3. `akilli_ev/simulator.py` — `Saat`, sonra `SimKart`, `SimUno`.
 4. `akilli_ev/tasima.py` — `Tasima` arayüzü ve iki uygulaması.
 5. `akilli_ev/dugum.py` — önce `komut_gonder()`, sonra `_okuma_dongusu()`.
 6. `akilli_ev/ev.py` — cihaz komutları, olay dağıtımı, geri yükleme.
@@ -168,7 +167,7 @@ python -m venv .venv
 .venv\Scripts\python.exe -m pytest -q
 ```
 
-Beklenen çıktının sonu: `322 passed in ...s` (yaklaşık 25 saniye). Her nokta (`.`)
+Beklenen çıktının sonu: `366 passed in ...s` (yaklaşık 25 saniye). Her nokta (`.`)
 geçen bir testtir; `F` görürsen başarısız test vardır ve pytest ayrıntısını yazar.
 
 Faydalı varyasyonlar:
@@ -196,19 +195,19 @@ test ediliyor.
 `yardim` yazınca bütün komutlar listelenir. İki tür komut var:
 
 * **Cihaz komutları** (gerçek kartla da aynen çalışır): `isik 80`, `rgb 255 0 0`,
-  `fan 50`, `perde 100`, `role ac`, `guvenlik ac`, `sustur`, `kilit ac`,
+  `hepsini kapat`, `guvenlik ac`, `sustur`,
   `lcd "merhaba" "dunya"`, `esik gaz 450`, `durum` ...
 * **Simülasyon komutları** (`sim ...`, yalnızca `--sim` ile): sensörleri "elle"
-  değiştirirsin: `sim gaz 700`, `sim hareket ac`, `sim kapi ac`, `sim mesafe 20`,
-  `sim kart DEADBEEF`, `sim buton sustur`, `sim alkis`, `sim reset nano`,
+  değiştirirsin: `sim gaz 700`, `sim hareket ac`, `sim kapi ac`,
+  `sim kart DEADBEEF`, `sim reset uno`,
   `sim zaman 60` (saati 60 sn ileri sar), `sim ekran` (LCD ve buzzer ne yapıyor).
 
 > **Isınma:** Gerçek UNO gibi simüle UNO da açıldıktan sonraki 60 sn boyunca PIR ve
-> MQ-2'ye güvenmez (hareket olayı ve gaz/yangın alarmı üretmez). Beklemek
+> MQ-5'e güvenmez (hareket olayı ve gaz/yangın alarmı üretmez). Beklemek
 > istemezsen `sim zaman 60` yaz.
 
 > **`sim ekran`:** LCD satırları, UNO firmware'inin (`uno-dugum-a/src/ekran.cpp`)
-> gerçek LCD'ye yazacağı metnin aynısıdır: durum ekranı `Sic 24.0C Nem45%` ve
+> gerçek LCD'ye yazacağı metnin aynısıdır: durum ekranı `Sicaklik 24.0C` ve
 > `Isiniyor 54 sn` / `Kapi:Kapali Koru`, alarm ekranı `!! GAZ KACAGI !!` ve
 > `Gaz degeri: 700` / `Susturuldu 5 dk`. Tek fark: gerçek LCD en sık 1 sn'de bir
 > yenilenir.
@@ -223,16 +222,11 @@ test ediliyor.
 Tamam.
 > rgb 255 120 0
 Tamam.
-> perde 100
-Tamam.
-> sim zaman 5
-Tamam (simülasyon).
-  * [NANO] Perde hedefe ulaştı: %100
 > sim ekran
-  LCD   : [Sic 24.0C Nem45%]
-          [Isiniyor 54 sn  ]
+  LCD   : [Akilli Ev       ]
+          [Dugum A basladi ]
   Buzzer: kapali
-  UNO açılalı 6.8 sn; ısınma sürüyor
+  UNO açılalı 1.5 sn; ısınma sürüyor
 > sim hareket ac
 Tamam (simülasyon).
 > sim zaman 60
@@ -251,30 +245,27 @@ Tamam (simülasyon).
   LCD   : [!! GAZ KACAGI !!]
           [Gaz degeri: 700 ]
   Buzzer: alarm_hizli
-  UNO açılalı 68.0 sn; ısınma bitti
-> sim buton sustur
-Tamam (simülasyon).
-  * [NANO] 'Alarmı sustur' butonuna basıldı (köprü UNO'ya susturma gönderiyor)
+  UNO açılalı 62.7 sn; ısınma bitti
+> sustur
+Tamam.
 > sim ekran
   LCD   : [!! GAZ KACAGI !!]
           [Susturuldu 5 dk ]
   Buzzer: kapali
-  UNO açılalı 68.3 sn; ısınma bitti
-> sim mesafe 20
+  UNO açılalı 62.7 sn; ısınma bitti
+> sim hareket ac
 Tamam (simülasyon).
-  * [UNO] Kapıya biri yaklaştı (20 cm)
+  * [UNO] Hareket algılandı
 > sim zaman 1
 Tamam (simülasyon).
 > sim kart DEADBEEF
 Tamam (simülasyon).
   * [UNO] RFID kart okutuldu: DEADBEEF
 > durum
-NANO (aktüatörler): bağlı | port: SIM-B | fw: 1.0.0-sim | son güncelleme: 0.0 sn önce
-  Işık: %80   RGB: 255,120,0   Fan: %0   Röle: kapalı
-  Perde: %100 (hedef %100)   Dokunmatik: yok   Pot: %50
-UNO (sensörler): bağlı | port: SIM-A | fw: 1.0.0-sim | son güncelleme: 0.0 sn önce
-  Sıcaklık: 24.0 °C   Nem: %45   Gaz: 700   Su: 0   Ortam ışığı: %60   Ses: 50
-  Mesafe: 20 cm   Hareket: var   Kapı: açık   Kilit: kilitli
+UNO: bağlı | port: SIM-A | fw: 1.0.0-sim | son güncelleme: 0.0 sn önce
+  Sıcaklık: 24.0 °C   Gaz: 700   Ortam ışığı: %60
+  Hareket: var   Kapı: açık
+  Şerit LED: ışık %100   renk: 255,120,0
   Güvenlik modu: AÇIK   Alarmlar: GAZ KAÇAĞI   Susturuldu: evet   Siren: kapalı   Isınma: bitti
 > cikis
 Görüşürüz.
@@ -303,9 +294,9 @@ Diğer modüllerin köprüyü nasıl kullanacağını gösteren örnek:
 3. **protokol.py** — `komut_kodla` metni üretir: `{"id":17,"cmd":"light","level":80}\n`
    (Türkçe harfler çevrilir, 160 bayt sınırı kontrol edilir).
 4. **tasima.py** — `SeriTasima.yaz` baytları USB'ye yazar (simülasyonda `SimTasima`
-   bunları `SimNano`'ya verir).
+   bunları `SimUno`'ya verir).
 5. **Kart** — komutu uygular, önce `{"type":"ack","id":17,"ok":true}`, hemen
-   ardından `{"type":"state",...,"light":80,...}` gönderir.
+   ardından `{"type":"state",...,"lamp":80,...}` gönderir.
 6. **dugum.py (okuma thread'i)** — ack satırını okur, id 17'nin kaydını bulur ve
    bekleyen thread'i uyandırır (`threading.Event`). State'i önbelleğe yazar.
 7. **ev.py** — komut başarılı olduğu için "istenen ışık = 80" diye not eder (kart
@@ -355,28 +346,27 @@ dağıtıcı thread sayesinde bu olmaz (`tests/test_ev.py::test_geri_cagirma_ici
 
 ## 11. Gerçek donanımla çalıştırma
 
-1. Kartlara firmware'i yükle (`uno-dugum-a/` ve `nano-dugum-b/` klasörlerinin README'leri).
+1. UNO'ya firmware'i yükle (`uno-dugum-a/` klasörünün README'si).
 2. **Arduino IDE / PlatformIO Serial Monitor'ü KAPAT.** Bir COM portunu aynı anda
    yalnızca bir program açabilir.
-3. Hangi kartın hangi portta olduğunu bilmiyorsan otomatik arama yapılır:
+3. Kartın hangi portta olduğunu bilmiyorsan otomatik arama yapılır:
    ```powershell
    .venv\Scripts\python.exe -m akilli_ev
    ```
    Köprü bütün COM portlarını (Bluetooth olanlar hariç) tek tek açar, kartın
-   `hello` mesajındaki `node` alanına bakar ("A" = UNO, "B" = NANO). Her port ~3 sn sürer.
-4. Portları biliyorsan (Aygıt Yöneticisi → Bağlantı noktaları (COM ve LPT)):
+   `hello` mesajındaki `node` alanına bakar ("A" = UNO). Her port ~3 sn sürer.
+4. Portu biliyorsan (Aygıt Yöneticisi → Bağlantı noktaları (COM ve LPT)):
    ```powershell
-   .venv\Scripts\python.exe -m akilli_ev --nano COM5 --uno COM7
+   .venv\Scripts\python.exe -m akilli_ev --uno COM7
    ```
    veya ortam değişkeniyle (her seferinde yazmamak için):
    ```powershell
-   $env:AKILLI_EV_NANO_PORT = "COM5"
    $env:AKILLI_EV_UNO_PORT  = "COM7"
    .venv\Scripts\python.exe -m akilli_ev
    ```
 5. Ne olup bittiğini görmek için `-v` ekle (bağlantı, tekrar deneme logları).
 6. USB kablosu çıkarsa köprü çökmez: 2 sn'de bir yeniden bağlanmayı dener. Kart geri
-   gelince ışık/RGB/fan/röle ve güvenlik modu/eşikler otomatik geri yüklenir.
+   gelince şerit LED (ışık/RGB) ve güvenlik modu/eşikler otomatik geri yüklenir.
    (Kartın yeniden başladığı, gönderdiği `hello` mesajından anlaşılır. Reset sırasında
    hatta oluşan çöp baytlar `hello`'nun önüne yapışsa bile köprü onları atar.)
 7. Köprü açılırken UNO ~1,5 sn bekletilir (9. bölümdeki "açılış meşguliyeti"); bu normaldir.
@@ -396,30 +386,54 @@ from akilli_ev.hatalar import OnayGerekli, GecersizArguman, IzinYok
 ev = Ev.seri_porttan()                       # veya Ev.simulator_ile()
 araclar = komutlar.llm_arac_tanimlari()      # dil modeline verilecek araç listesi (JSON Schema)
 
-# Dil modeli şunu üretti diyelim: {"ad": "kilit", "argumanlar": {"acik": True}}
+# Dil modeli şunu üretti diyelim: {"ad": "siren", "argumanlar": {"acik": True}}
 try:
-    komutlar.calistir(ev, "kilit", {"acik": True})
+    komutlar.calistir(ev, "siren", {"acik": True})
 except OnayGerekli:
-    # Kullanıcıya sor: "Kapı kilidini açayım mı?"  -> "evet" derse:
-    komutlar.calistir(ev, "kilit", {"acik": True}, onaylandi=True)
+    # Kullanıcıya sor: "Sireni çalayım mı?"  -> "evet" derse:
+    komutlar.calistir(ev, "siren", {"acik": True}, onaylandi=True)
 except (IzinYok, GecersizArguman) as hata:
     print("Model hatalı bir komut üretti:", hata)
 ```
 
-**Kritik komutlar** (kullanıcı onayı şart): `kilit`, `alarm_sustur`, `guvenlik_modu`,
+**Kritik komutlar** (kullanıcı onayı şart): `alarm_sustur`, `guvenlik_modu`,
 `siren`, `esik_ayarla`. Okuma için `durum_oku` komutu var.
 
 `onaylandi` **yalnızca gerçek `True`/`False`** olabilir. `"evet"`, `"false"`, `1` gibi
 değerler `GecersizArguman` hatası verir. (Python'da boş olmayan her değer "doğru"
 sayıldığı için gevşek bir kontrol, mobil uygulamadan gelen `{"onay": "false"}`
-metniyle bile kilidi açardı.) Mobil API'den gelen değeri kendin `True`/`False`'a çevir.
+metniyle bile kritik komutu çalıştırırdı.) Mobil API'den gelen değeri kendin `True`/`False`'a çevir.
+
+### Modül 1 — Sesli asistanın cihazlarını UNO'ya bağlamak (ArduinoBackend)
+
+Modül 1'in `DeviceController` sınıfı cihazları bir "backend" üzerinden yönetir. Bugün
+backend onun kendi simülasyonudur. `akilli_ev/ev_arkadasi_backend.py` içindeki
+`ArduinoBackend`, aynı iki metodu (`send` ve `read_state`) UNO ile yapar. **Modül 1'in
+dosyalarına dokunulmaz**; `arduino_ile_baslat.py` onu yalnızca çalışırken bellekte bağlar.
+
+| Modül 1 cihazı | Karşılığı |
+|---|---|
+| ışık (`light`) | UNO şerit LED'i (`ev.isik_ayarla`) |
+| sıcaklık sensörü (`temp_sensor`) | UNO DHT11 |
+| termostat (`thermostat`) | `termostat.py`: sıcaklığı takip eder, şeritle uyarır (soğuk = mavi, sıcak = kırmızı) |
+| fan ve eşlenmeyen ışıklar | Modül 1'in kendi simülasyonu (fan, röle ve perde donanımımız yok) |
+
+Eşlemeyi `iot/donanim.json` belirler. Denemek için (depo kökünde):
+
+```powershell
+.\.venv\Scripts\python iot\kopru\arduino_ile_baslat.py --kontrol            # simülatörle, Ollama gerekmez
+.\.venv\Scripts\python iot\kopru\arduino_ile_baslat.py sesli --backend arduino --uno COM7
+```
+
+Termostat şeride şu kuralla dokunur: şerit **kapalıysa** uyarı için yakar, uyarı bitince söndürür;
+kullanıcı şeridi açmışsa ya da rengini değiştirmişse ona dokunmaz.
 
 ### Modül 4 — Mobil uygulama API'si
 
 ```python
 durum = ev.durum()                 # anında, önbellekten (UNO 2 sn'de bir kendini günceller)
-durum = ev.durum(tazele=True)      # iki karta da status sorar (biraz yavaş)
-# durum["nano"]["durum"]["light"], durum["uno"]["durum"]["temp"], durum["uno"]["durum"]["alarms"], ...
+durum = ev.durum(tazele=True)      # karta status sorar (biraz yavaş)
+# durum["uno"]["durum"]["lamp"], durum["uno"]["durum"]["temp"], durum["uno"]["durum"]["alarms"], ...
 # durum["uno"]["bagli"], durum["uno"]["son_guncelleme"] (time.time() cinsinden)
 ```
 
@@ -433,27 +447,21 @@ portunu iki kez açamazsın).
 def olay_geldi(olay):
     if olay["name"] == "alarm" and olay["on"]:
         bildirim_gonder(f"ACİL DURUM: {olay['kind']}")
-    elif olay["name"] == "approach":
-        sesli_asistan_sifre_sor()        # uzun sürecek işi kendi thread'inde yap!
+    elif olay["name"] == "rfid":
+        kart_dogrula(olay["uid"])        # uzun sürecek işi kendi thread'inde yap!
 
 ev.olay_dinle(olay_geldi)
 ```
 
-Gelen olaylar (`olay["dugum"]` = "A" UNO, "B" NANO):
+Gelen olaylar (`olay["dugum"]` = "A", yani UNO):
 
 | `name` | Alanlar | Anlamı / önerilen tepki |
 |---|---|---|
 | `motion` | `on` | Hareket başladı/bitti |
 | `door` | `open` | Kapı/pencere açıldı/kapandı |
-| `approach` | `dist_cm` | Kapıya biri yaklaştı → "şifre iste" |
 | `intrusion` | `src` (`motion`/`door`) | Güvenlik modu açıkken giriş → bildirim, `siren(True)` |
-| `alarm` | `kind` (`fire`/`gas`/`water`), `on` | Acil durum başladı/bitti (kart yerelde zaten öter) |
+| `alarm` | `kind` (`fire`/`gas`), `on` | Acil durum başladı/bitti (kart yerelde zaten öter) |
 | `rfid` | `uid` | Kart okutuldu → Modül 5 doğrular |
-| `clap` | — | Alkış |
-| `button` | `which` (`mode`/`silence`) | `silence`'ı köprü zaten UNO'ya iletir |
-| `touch` | `on` | Dokunmatik sensör |
-| `pot` | `value` | Potansiyometre (0-100) |
-| `curtain_done` | `pos` | Perde hedefe vardı |
 | `baglanti` (type `kopru`) | `bagli` | USB bağlantısı koptu/geldi |
 | `yeniden_basladi` (type `kopru`) | — | Kart yeniden başladı, ayarlar geri yüklendi |
 
@@ -475,19 +483,18 @@ Gelen olaylar (`olay["dugum"]` = "A" UNO, "B" NANO):
 * **Tekrar deneme aynı id ile** yapılır (yukarıda 9. bölüm).
 * **Köprü tanımadığı alanları reddeder** (`"room"` hariç), kart ise yok sayar.
   Amaç `levle` gibi yazım hatalarını karta göndermeden yakalamak.
-* **Perde konumu geri yüklenmez:** Kart açılınca perdenin yerini bilmez ve 0 kabul
-  eder. "%70'e git" desek perde zaten açıkken motor uca dayanırdı. Gerekirse perdeyi
-  elle kapatıp `perde_sifirla()` çağır.
-* **Siren, kilit ve LCD mesajı geri yüklenmez:** Kilit açılışta güvenli tarafta
-  (kilitli) kalsın; siren/LCD anlık kararlardır, senaryo motoru `yeniden_basladi`
-  olayını görüp yeniden karar verebilir.
+* **Şerit LED tek şerittir:** `isik_ayarla` (beyaz) ve `rgb_ayarla` (renk) aynı şeridi
+  sürer; **en son verilen komut geçerlidir** ve kart yeniden başlayınca yalnızca o geri
+  yüklenir. `hepsini_kapat` şeridi söndürür.
+* **Siren ve LCD mesajı geri yüklenmez:** Anlık kararlardır; senaryo motoru
+  `yeniden_basladi` olayını görüp yeniden karar verebilir.
 * **`esik_ayarla` kritik sayıldı:** Gaz eşiğini 1023 yapmak gaz alarmını fiilen kapatır.
 * **Simülatör, UNO firmware'inin şu yorumlarına uyar:** `lcd` için `l1`/`l2`'den en az
   biri yeterli; `config` ve `lcd` sonrasında state gelmez; `silence` alarm yokken de
   `silenced:true` yapar ve sonradan başlayan **her** alarm (bitip yeniden başlayan aynı
   tür dahil) susturmayı iptal eder; alarm olayları tür başına gelir (yangın varken
   gaz `alarms` dizisinde görünmez ama `gas on` olayı yine gelir); ısınmada state'teki
-  `motion` false'tur; ses eşiğin üstünde kalırsa her 300 ms'de bir `clap` gelir.
+  `motion` false'tur.
 * **Port arama sıralıdır** (her port ~3 sn). Bluetooth portları atlanır.
 * **UNO'nun açılış meşguliyeti** köprü tarafında beklenir (9. bölüm). Simülatör de
   gerçek saatte (komut satırı) UNO'yu hello'dan sonra 1,2 sn meşgul tutar; sahte
@@ -499,8 +506,8 @@ Gelen olaylar (`olay["dugum"]` = "A" UNO, "B" NANO):
   tırnaksız anahtar) PROTOKOL.md'den daha hoşgörülü şekilde kabul eder; simülatör
   PROTOKOL.md'ye uyar ve bunlara `parse` der. Köprü her zaman kusursuz JSON gönderdiği
   için bu fark yalnızca elle yazılan satırlarda görünür. (2) LCD gerçek kartta en sık
-  1 sn'de bir yenilenir; simülatörde anında günceldir. (3) Fan PWM ölçeklemesi ve
-  kick-start gibi elektriksel ayrıntılar yoktur.
+  1 sn'de bir yenilenir; simülatörde anında günceldir. (3) Şeridin parlaklık sınırı
+  (`SERIT_MAX_PARLAKLIK`) ve piksel zamanlaması gibi elektriksel ayrıntılar yoktur.
 
 ---
 
@@ -509,9 +516,9 @@ Gelen olaylar (`olay["dugum"]` = "A" UNO, "B" NANO):
 | Belirti | Olası sebep / çözüm |
 |---|---|
 | `Hicbir kart bulunamadi` | USB kablosu (şarj kablosu olabilir, veri taşımıyor), Serial Monitor açık, sürücü (CH340 klonlarda) eksik. Aygıt Yöneticisi'ne bak. |
-| `nano (COM5) su an acilamadi (... PermissionError(13, ...)); arka planda ... denenecek` | Port başka bir programda açık (Serial Monitor, Arduino IDE, başka bir köprü). Onu kapat; köprü 2 sn'de bir yeniden dener. |
+| `uno (COM7) su an acilamadi (... PermissionError(13, ...)); arka planda ... denenecek` | Port başka bir programda açık (Serial Monitor, Arduino IDE, başka bir köprü). Onu kapat; köprü 2 sn'de bir yeniden dener. |
 | `... su an acilamadi (... FileNotFoundError(2, ...)); ...` | Böyle bir COM portu yok: numara yanlış ya da kart takılı değil. Aygıt Yöneticisi'ne bak. |
 | `ZamanAsimi` | Kart takılı ama cevap vermiyor: yanlış firmware, yanlış baud, kart donmuş. `-v` ile çalıştır. |
-| `YANLIS KART!` logu | `--nano` ile `--uno` portları ters verilmiş. |
+| `YANLIS KART!` logu | `--uno` ile verilen port UNO değil (başka bir cihaz takılı). |
 | Türkçe harfler `?` görünüyor | Konsol kodlaması. PowerShell'de `[Console]::OutputEncoding = [Text.Encoding]::UTF8`. |
-| Gaz alarmı gelmiyor | İlk 60 sn ısınma; simülasyonda `sim zaman 60`. Gerçekte MQ-2'yi kalibre et (`esik gaz ...`). |
+| Gaz alarmı gelmiyor | İlk 60 sn ısınma; simülasyonda `sim zaman 60`. Gerçekte MQ-5'i kalibre et (`esik gaz ...`). |

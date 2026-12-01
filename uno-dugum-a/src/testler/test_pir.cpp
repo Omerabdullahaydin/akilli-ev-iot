@@ -3,7 +3,7 @@
 // ============================================================================
 //
 //  BAĞLANTI (beyaz kubbeyi çıkarınca pin yazıları görünür):
-//    VCC -> 5V      OUT -> D3      GND -> GND
+//    VCC -> 5V      OUT -> A1      GND -> GND
 //
 //  PIR NASIL ÇALIŞIR?
 //    PIR (Passive InfraRed) vücut ısısının (kızılötesi ışığın) hareketini
@@ -34,7 +34,7 @@ void setup() {
     Serial.begin(SERI_HIZ);
     pinMode(PIN_PIR, INPUT);   // PIR'in çıkışını okuyacağız
 
-    Serial.println(F("=== TEST: PIR HAREKET SENSORU (pin D3) ==="));
+    Serial.println(F("=== TEST: PIR HAREKET SENSORU (pin A1) ==="));
     Serial.println(F("PIR acilista ~60 sn isinir; bu surede rastgele tetiklenebilir."));
     Serial.println(F("Geri sayim bitince elini sensorun onunde salla."));
 }

@@ -6,9 +6,13 @@
 > Bu depo yalnızca yedek olarak duruyor; yeni değişiklikler burada **yapılmıyor**.
 
 Bu klasör, takım bitirme projesi **"Yapay Zekâ Destekli Akıllı Ev Arkadaşı"**nın
-**Modül 2** kısmıdır. Evdeki "eller ve gözler" buradadır: sensörleri okuyan, ışığı, fanı
-ve perdeyi süren iki Arduino kartının programları ile laptopun bu kartlarla konuşmasını
+**Modül 2** kısmıdır. Evdeki "eller ve gözler" buradadır: sensörleri okuyan, alarmı çalan ve
+şerit LED ışığı süren Arduino UNO'nun programı ile laptopun bu kartla konuşmasını
 sağlayan Python köprüsü.
+
+> **Donanım notu:** Proje, elimizdeki malzemeye göre sadeleştirildi: tek kart **Arduino UNO**.
+> NANO, röle, fan, perde (step motor) ve servo kilit kaldırıldı; ışık/RGB için **WS2812B şerit LED** eklendi.
+> Gaz sensörü **MQ-5**'tir. Pin düzeni ve alışveriş listesi: [DONANIM.md](DONANIM.md).
 
 > **İlk kez mi açıyorsun?** Önce bu sayfayı baştan sona oku (5 dakika), sonra
 > **[REHBER.md](REHBER.md)** dosyasına geç. Rehber, projeyi sıfırdan kendin kuruyormuşsun
@@ -30,13 +34,14 @@ sağlayan Python köprüsü.
 
 ## 1. Modül 2 nedir?
 
-Modül 2, akıllı evin **fiziksel dünyayla temas eden** kısmıdır. Üç parçadan oluşur:
+Modül 2, akıllı evin **fiziksel dünyayla temas eden** kısmıdır. İki parçadan oluşur:
 
 | Parça | Nerede çalışır | Görevi | Klasör |
 |---|---|---|---|
-| **Düğüm A** | Arduino **UNO** | Sensörleri okur (sıcaklık-nem, hareket, kapı, mesafe, gaz, su, ışık, ses, RFID). Yangın, gaz kaçağı ve su baskınında, **laptoptaki program çalışmasa bile** (kart güç aldığı sürece) buzzer'ı öttürür. LCD ekranı ve servo kilit göstergesini sürer. | `uno-dugum-a/` |
-| **Düğüm B** | Arduino **NANO** | Aktüatörleri sürer: beyaz LED (oda ışığı), RGB LED, fan, perde (step motor), röle. Butonları, dokunmatik sensörü ve potansiyometreyi okuyup laptopa bildirir. | `nano-dugum-b/` |
-| **Köprü** | Laptop (Python) | İki kartla USB üzerinden konuşur. Diğer modüllere `Ev` adında basit bir Python sınıfı ve yapay zekâ için bir **izin listesi** sunar. İçinde iki kartın **simülatörü** de vardır (donanımsız deneme). | `kopru/` |
+| **Düğüm A** | Arduino **UNO** | Sensörleri okur (sıcaklık, mesafe, hareket, kapı, gaz, ışık, RFID). Yangın ve gaz kaçağında, **laptoptaki program çalışmasa bile** (kart güç aldığı sürece) buzzer'ı öttürür. LCD ekranı ve **WS2812B şerit LED**'i (oda ışığı + ruh hâli rengi) sürer. | `uno-dugum-a/` |
+| **Köprü** | Laptop (Python) | UNO ile USB üzerinden konuşur. Diğer modüllere `Ev` adında basit bir Python sınıfı ve yapay zekâ için bir **izin listesi** sunar. İçinde UNO'nun **simülatörü** de vardır (donanımsız deneme). | `kopru/` |
+
+> **İki UNO var ama kodda tek düğüm (A) çalışır.** Bütün sensörler UNO-A'dadır; ikinci UNO (UNO-B) yedektir. MCP23017 kullanılmaz. HC-SR04, su ve ses sensörü projeden çıkarıldı (D4, D5, A1, A3 boş).
 
 Kartlar ile laptop **USB seri port** üzerinden, **her satırı tek bir JSON mesajı** olan basit
 bir dille konuşur. Wi‑Fi ya da MQTT yoktur. Bu dilin bütün kuralları
@@ -46,10 +51,10 @@ birebir uyar.
 Örnek bir konuşma:
 
 ```
-laptop -> NANO :  {"id":17,"cmd":"light","level":80}
-NANO -> laptop :  {"type":"ack","id":17,"ok":true}
-NANO -> laptop :  {"type":"state","node":"B","light":80,"rgb":[0,0,0],"fan":0,...}
-UNO  -> laptop :  {"type":"event","name":"door","open":true}
+laptop -> UNO :  {"id":17,"cmd":"light","level":80}
+UNO -> laptop :  {"type":"ack","id":17,"ok":true}
+UNO -> laptop :  {"type":"state","node":"A","lamp":80,"rgb":[204,204,204],...}
+UNO -> laptop :  {"type":"event","name":"door","open":true}
 ```
 
 ---
@@ -57,7 +62,7 @@ UNO  -> laptop :  {"type":"event","name":"door","open":true}
 ## 2. Sistemdeki yeri: diğer modüllerle ilişkisi
 
 Takım raporundaki mimari: **laptop beyindir**, Arduino kartları yalnızca eller ve gözlerdir.
-UNO ve NANO yapay zekâ çalıştıramaz (2 KB RAM'leri var); bu yüzden bütün "akıllı" kararlar
+UNO yapay zekâ çalıştıramaz (2 KB RAM'i var); bu yüzden bütün "akıllı" kararlar
 laptopta verilir.
 
 ```
@@ -71,33 +76,28 @@ laptopta verilir.
  │                  from akilli_ev import Ev, komutlar     <── MODÜL 2 (kopru/)      │
  │                  komutlar.calistir(...)   ev.durum()   ev.olay_dinle(...)        │
  │                                      │                                           │
- └──────────────────────────────┬───────┴────────┬──────────────────────────────────┘
-                     USB kablosu│                │USB kablosu
-             (115200 baud, satır başına bir JSON) │
-                                ▼                ▼
-                ┌───────────────────────┐  ┌───────────────────────┐
-                │ Düğüm A: Arduino UNO  │  │ Düğüm B: Arduino NANO │   <── MODÜL 2
-                │ sensörler, yerel      │  │ ışık, RGB, fan, perde,│
-                │ alarm, LCD, servo,    │  │ röle, butonlar,       │
-                │ RFID                  │  │ dokunmatik, pot       │
-                └───────────────────────┘  └───────────────────────┘
+ └──────────────────────────────┬───────────────────────────────────────────────────┘
+                     USB kablosu│ (115200 baud, satır başına bir JSON)
+                                ▼
+                ┌───────────────────────────────┐
+                │ Düğüm A: Arduino UNO          │   <── MODÜL 2
+                │ sensörler, yerel alarm, LCD,  │
+                │ RFID, şerit LED (ışık + RGB)  │
+                └───────────────────────────────┘
 ```
 
 **İş bölümü (kim neye karar verir?):**
 
 - **Diğer modüller** evdeki cihazlara **yalnızca köprü üzerinden** ulaşır. Yapay zekâ
   kararlarını `komutlar.calistir()` ile gönderir; bu fonksiyon izin listesini, argümanları ve
-  kritik komutlarda (kilit, alarm susturma, güvenlik modu, siren, eşik ayarı) kullanıcı
+  kritik komutlarda (alarm susturma, güvenlik modu, siren, eşik ayarı) kullanıcı
   onayını kontrol eder.
-- **NANO hiçbir şeye karar vermez.** Söyleneni yapar, gördüğünü bildirir. Örneğin "alarmı
-  sustur" butonuna basılınca yalnızca laptopa haber verir; susturma komutunu UNO'ya köprü
-  gönderir.
 - **UNO yalnızca hayati alarmlara (yangın, gaz, su) kendisi karar verir.** Laptoptaki Python
   programı çökse, donsa ya da USB üzerinden hiç veri gelmese bile, **kart güç aldığı sürece**
   buzzer öter. Geri kalan her şey (RFID kartı tanımak, "eve biri geldi, şifre sor", "izinsiz
   giriş, sireni çal") laptoptaki modüllerin (özellikle Modül 5'in) işidir.
 - **Dikkat, güç meselesi:** Bu kurulumda UNO elektriğini **laptopun USB'sinden** alır (harici
-  5V adaptör yalnızca servo ve motorları besler; iki kaynağın yalnızca GND'leri birleşir).
+  5V adaptör yalnızca şerit LED'i besler; iki kaynağın GND'leri birleşir).
   Yani USB kablosu çıkarsa ya da laptop kapanıp USB'ye güç vermeyi keserse (bazı laptoplar
   uykuda da keser) UNO da kapanır ve **alarm çalmaz**. Laptoptan gerçekten bağımsız çalışması
   isteniyorsa UNO'yu ayrıca beslemek gerekir: yuvarlak DC girişine **7–12 V adaptör** tak (UNO
@@ -120,35 +120,24 @@ akilli-ev-iot/
 ├── PROTOKOL.md            ← SÖZLEŞME: laptop ile kartlar arasındaki bütün mesaj biçimleri
 ├── WOKWI.md               ← Kartsız deneme: bilgisayarda sanal devre (Wokwi) kılavuzu
 ├── DONANIM.md             ← Donanım kurulum rehberi: malzemeler, güvenlik, adım adım kablolama
+├── donanim.json           ← Modül 1 (sesli asistan) cihazlarının UNO'ya eşlemesi
+├── arduino_ile_baslat.bat ← Sesli asistanı UNO (ya da simülatör) ile tek tıkla başlatır
 │
-├── uno-dugum-a/           ← DÜĞÜM A: Arduino UNO firmware'i (sensörler + yerel alarm)
-│   ├── platformio.ini         derleme tarifi; 16 env: uno, uno_wokwi ve 14 test
+├── uno-dugum-a/           ← DÜĞÜM A: Arduino UNO firmware'i (sensörler + yerel alarm + şerit LED)
+│   ├── platformio.ini         derleme tarifi; uno, uno_wokwi ve parça testleri
 │   ├── README.md              UNO'nun ayrıntılı kılavuzu (kurulum, kalibrasyon, komutlar)
 │   ├── include/config.h       TÜM pinler, alarm eşikleri, süreler, özellik bayrakları
 │   ├── src/main.cpp           setup() ve loop(): UNO programı buradan başlar
 │   ├── src/json_yazici.h/.cpp laptopa giden JSON mesajını parça parça yazar
 │   ├── src/seri_protokol.h/.cpp komutları okur, ack/state/hello gönderir
-│   ├── src/sensorler.h/.cpp   sensör okuma; motion, door, approach, clap, intrusion olayları
+│   ├── src/sensorler.h/.cpp   sensör okuma; motion, door, intrusion olayları
 │   ├── src/alarm.h/.cpp       yangın/gaz/su kuralları, buzzer ritimleri, siren, susturma
 │   ├── src/ekran.h/.cpp       16x2 LCD: durum ekranı, alarm ekranı, geçici mesaj
-│   ├── src/kilit_rfid.h/.cpp  servo kilit göstergesi ve RFID okuyucu
-│   ├── src/testler/           14 parça testi (test_dht.cpp, test_lcd.cpp ...), her biri ayrı program
+│   ├── src/serit.h/.cpp       WS2812B şerit LED: beyaz ışık seviyesi ve RGB renk
+│   ├── src/rfid.h/.cpp        RFID okuyucu (RC522)
+│   ├── src/testler/           parça testleri (test_dht.cpp, test_serit.cpp ...), her biri ayrı program
 │   ├── wokwi.toml             Wokwi: hangi derlenmiş programı çalıştıracağı
 │   └── diagram.json           Wokwi: sanal devre şeması (parçalar ve kablolar)
-│
-├── nano-dugum-b/          ← DÜĞÜM B: Arduino NANO firmware'i (aktüatörler)
-│   ├── platformio.ini         derleme tarifi; 8 env: nano ve 7 test
-│   ├── README.md              NANO'nun ayrıntılı kılavuzu
-│   ├── include/config.h       TÜM pinler ve ayarlar (FAN_MIN_PWM, PERDE_TAM_ADIM ...)
-│   ├── src/main.cpp           setup() ve loop(): NANO programı buradan başlar
-│   ├── src/aktuatorler.h/.cpp ışık, RGB LED, fan (kick-start), röle
-│   ├── src/perde.h/.cpp       perde step motoru, beklemeden (arka planda) hareket
-│   ├── src/girisler.h/.cpp    butonlar (debounce), dokunmatik sensör, potansiyometre
-│   ├── src/mesajlar.h/.cpp    laptopa giden hello / ack / state / event mesajları
-│   ├── src/seri_protokol.h/.cpp gelen satırı okur, JSON'u çözer, komutu uygular
-│   ├── src/testler/           7 parça testi (test_led.cpp, test_perde.cpp ...)
-│   ├── wokwi.toml
-│   └── diagram.json
 │
 └── kopru/                 ← LAPTOP TARAFI: Python köprüsü (paket adı: akilli_ev)
     ├── README.md              köprünün ayrıntılı kılavuzu ve diğer modüller için kullanım
@@ -156,17 +145,20 @@ akilli-ev-iot/
     ├── requirements-dev.txt   geliştirme için ek kütüphane (pytest)
     ├── pytest.ini             pytest ayarları
     ├── ornek_kullanim.py      diğer modüller için kısa, çalışan örnek
+    ├── arduino_ile_baslat.py  Modül 1'i (sesli asistan) dosyalarına dokunmadan UNO ile başlatır
     ├── akilli_ev/             ASIL KOD
     │   ├── __init__.py            paketin girişi ("from akilli_ev import Ev")
     │   ├── hatalar.py             bütün hata türleri (ZamanAsimi, OnayGerekli ...)
     │   ├── protokol.py            PROTOKOL.md'nin Python hâli: kodla / çöz / doğrula
-    │   ├── simulator.py           sahte NANO ve UNO (donanımsız deneme)
+    │   ├── simulator.py           sahte UNO (donanımsız deneme)
     │   ├── tasima.py              baytları taşıyan katman: gerçek seri port veya simülatör
     │   ├── dugum.py               tek kartla konuşma: thread, id, ack, tekrar deneme
     │   ├── ev.py                  dış dünyaya açılan Ev sınıfı
     │   ├── komutlar.py            yapay zekâ ve mobil için İZİN LİSTESİ
+    │   ├── termostat.py           sıcaklık takibi + şerit uyarısı (soğuk mavi, sıcak kırmızı)
+    │   ├── ev_arkadasi_backend.py Modül 1'in cihazlarını UNO'ya bağlayan adaptör
     │   └── __main__.py            "python -m akilli_ev" ile açılan Türkçe komut satırı
-    └── tests/                 287 otomatik test (pytest)
+    └── tests/                 366 otomatik test (pytest)
 ```
 
 Kendiliğinden oluşan klasörler (elle düzenleme; silinirse yeniden oluşur):
@@ -190,8 +182,8 @@ Kendiliğinden oluşan klasörler (elle düzenleme; silinirse yeniden oluşur):
 | 2 | **[PROTOKOL.md](PROTOKOL.md)** | Laptop ile kartların konuştuğu dilin tam kuralları | 15 dk |
 | 3 | **[kopru/README.md](kopru/README.md)** | Simülatörle hemen deneme, köprünün katmanları, diğer modüller için kullanım | 30 dk |
 | 4 | **[WOKWI.md](WOKWI.md)** | Firmware'i bilgisayarda sanal devrede çalıştırmak | 30 dk |
-| 5 | **[DONANIM.md](DONANIM.md)** | Parçalar gelince: malzeme listesi, güvenlik, CH340 sürücüsü ve ilk yükleme, parça parça kablolama (NANO B1–B8, UNO A1–A13), kalibrasyon, uçtan uca test, sunum günü | donanım gelince |
-| 6 | [nano-dugum-b/README.md](nano-dugum-b/README.md), [uno-dugum-a/README.md](uno-dugum-a/README.md) | Her kartın env'leri, test sırası, kalibrasyon, elle komut örnekleri, sorun giderme | kartı kurarken |
+| 5 | **[DONANIM.md](DONANIM.md)** | Parçalar gelince: malzeme listesi, güvenlik, CH340 sürücüsü ve ilk yükleme, pin düzeni, alışveriş listesi, kablolama, kalibrasyon, uçtan uca test, sunum günü | donanım gelince |
+| 6 | [uno-dugum-a/README.md](uno-dugum-a/README.md) | Kartın env'leri, test sırası, kalibrasyon, elle komut örnekleri, sorun giderme | kartı kurarken |
 
 **Elinde donanım yoksa** (şu anki durum): REHBER.md'yi oku, sonra köprünün simülatörüyle
 oyna (aşağıdaki "Hızlı komutlar"), sonra WOKWI.md ile firmware'i sanal devrede çalıştır.
@@ -216,18 +208,13 @@ cd C:\Users\reybe\Desktop\akilli-ev-iot
 ### Firmware: derleme, yükleme, Serial Monitor
 
 ```powershell
-# NANO (Düğüm B)
-& $pio run -d nano-dugum-b -e nano                 # sadece derle (kart gerekmez)
-& $pio run -d nano-dugum-b -e nano -t upload       # derle ve karta yükle
-& $pio device monitor -d nano-dugum-b -e nano      # kartın yazdıklarını gör (çıkış: Ctrl+C)
-
 # UNO (Düğüm A)
 & $pio run -d uno-dugum-a -e uno
 & $pio run -d uno-dugum-a -e uno -t upload
 & $pio device monitor -d uno-dugum-a -e uno
 
-# Tek bir parça testi (örnek: NANO beyaz LED, UNO sıcaklık-nem)
-& $pio run -d nano-dugum-b -e test_led -t upload
+# Tek bir parça testi (örnek: şerit LED, mesafe)
+& $pio run -d uno-dugum-a -e test_serit -t upload
 & $pio run -d uno-dugum-a -e test_dht -t upload
 
 # Bilgisayara takılı kartların COM portlarını listele
@@ -236,10 +223,9 @@ cd C:\Users\reybe\Desktop\akilli-ev-iot
 
 - `-d klasör` = "bu PlatformIO projesini kullan", `-e ad` = "bu env'i (derleme tarifini) kullan",
   `-t upload` = "derledikten sonra karta yükle".
-- İki kart takılıyken yükleme yaparken port belirt: `--upload-port COM5`.
+- Birden fazla kart takılıyken yükleme yaparken port belirt: `--upload-port COM7`.
 - **Yüklerken Serial Monitor ve köprü kapalı olmalı** (bir COM portunu aynı anda tek program kullanabilir).
-- Env listeleri: NANO `nano, test_blink, test_led, test_rgb, test_fan, test_perde, test_role, test_girisler`;
-  UNO `uno, uno_wokwi, test_blink, test_dht, test_pir, test_mesafe, test_buzzer, test_kapi, test_mq2, test_su, test_ldr, test_ses, test_i2c_tarayici, test_lcd, test_servo, test_rfid`.
+- Env listesi (UNO): `uno, uno_wokwi, test_blink, test_dht, test_pir, test_buzzer, test_kapi, test_mq5, test_ldr, test_i2c_tarayici, test_lcd, test_serit, test_rfid`.
 
 ### Köprü (Python): kurulum, testler, simülatör
 
@@ -250,20 +236,19 @@ cd C:\Users\reybe\Desktop\akilli-ev-iot\kopru
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 
-.venv\Scripts\python.exe -m pytest -q                      # 287 otomatik test (~12 sn)
+.venv\Scripts\python.exe -m pytest -q                      # 366 otomatik test (~20 sn)
 .venv\Scripts\python.exe -m akilli_ev --sim                # DONANIMSIZ: simülatörle komut satırı
-.venv\Scripts\python.exe -m akilli_ev                      # gerçek kartlar, portları kendisi bulur
-.venv\Scripts\python.exe -m akilli_ev --nano COM5 --uno COM7   # portları elle ver
+.venv\Scripts\python.exe -m akilli_ev                      # gerçek kart, portu kendisi bulur
+.venv\Scripts\python.exe -m akilli_ev --uno COM7   # portu elle ver
 .venv\Scripts\python.exe ornek_kullanim.py                 # diğer modüller için örnek
 ```
 
-Simülatörde `yardim` yazınca bütün komutlar listelenir (`isik 80`, `perde 100`,
+Simülatörde `yardim` yazınca bütün komutlar listelenir (`isik 80`, `rgb 255 0 0`,
 `sim gaz 700`, `sim zaman 60`, `durum` ...).
 
 ### Wokwi simülatörü (firmware'i sanal devrede çalıştırmak)
 
 ```powershell
-& $pio run -d nano-dugum-b -e nano        # NANO için Wokwi bu dosyayı çalıştırır
 & $pio run -d uno-dugum-a -e uno_wokwi    # UNO için "uno" değil "uno_wokwi" derlenir
 ```
 
@@ -276,19 +261,16 @@ Kurulum ve lisans adımları: [WOKWI.md](WOKWI.md).
 
 | Konu | Durum |
 |---|---|
-| NANO firmware | 8 env'in hepsi derleniyor. Ana program: RAM 781 / 2048 bayt (%38,1), Flash 13756 / 30720 bayt (%44,8). |
-| UNO firmware | 16 env'in hepsi derleniyor. `uno`: RAM 1161 / 2048 bayt (%56,7), Flash 27038 / 32256 bayt (%83,8). `uno_wokwi`: RAM 1104, Flash 24336 bayt. |
-| Köprü | 287 otomatik testin hepsi geçiyor. |
-| Gerçek donanım | **Henüz denenmedi.** `FAN_MIN_PWM`, `PERDE_TAM_ADIM`, `RGB_ORTAK_ANOT`, gaz/su/alkış eşikleri ve `LCD_ADRES` donanım gelince test programlarıyla ayarlanacak. |
+| UNO firmware | **Bu ortamda derlenemedi** (PlatformIO paketleri indirilemedi); değişiklikler elle gözden geçirildi. İlk iş: `& $pio run -d uno-dugum-a -e uno` ile derleyip RAM/Flash değerlerine bakmak (önceki durum: RAM %56,7, Flash %83,8; servo kütüphanesi çıkıp NeoPixel eklendi). |
+| Köprü | 366 otomatik testin hepsi geçiyor. |
+| Gerçek donanım | **Henüz denenmedi.** `SERIT_LED_SAYISI`, `SERIT_MAX_PARLAKLIK`, MQ-5 gaz eşiği ve `LCD_ADRES` donanım gelince test programlarıyla ayarlanacak. |
 
 ---
 
 ## 7. Güvenlik notları
 
-- Prototipte **220V KULLANILMAZ**; röle yalnızca küçük, düşük voltajlı bir yükü (LED, küçük lamba) anahtarlar.
-- **Servo, step motor ve fan harici 5V** güç kaynağından beslenir; bütün GND'ler **ortak** bağlanır.
+- Prototipte **220V KULLANILMAZ**.
+- **Şerit LED harici 5V** adaptörden beslenir (30 LED için en az 2 A); adaptörün GND'si UNO'nun GND'sine **ortak** bağlanır. Besleme uçlarına 1000 µF kondansatör, DIN hattına ~470 Ω direnç konur.
 - **RC522 RFID 3.3V** ile beslenir; 5V'a bağlarsan bozulur.
-- **MQ-2 gerçek bir gaz güvenlik cihazı değildir**; ısınma ister, kalibre edilmelidir.
+- **MQ-5 gerçek bir gaz güvenlik cihazı değildir**; LPG/doğal gaza duyarlıdır, ısınma ister, kalibre edilmelidir.
 - DHT11 yalnızca 0–50 °C ölçer; yangın sıcaklık eşiği bu yüzden en fazla 50'dir.
-- BC547 transistör yaklaşık 100 mA taşıyabilir; fan motoru fazla akım çekip transistörü
-  ısıtırsa daha güçlü bir transistör (örn. TIP120) ya da "logic level" N-kanal MOSFET gerekir.
