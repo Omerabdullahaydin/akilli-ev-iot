@@ -6,7 +6,7 @@
 //  -----------------
 //  "Yapay Zekâ Destekli Akıllı Ev Arkadaşı" projesinde iki Arduino var:
 //    Düğüm A (bu kart, UNO) : SENSÖRLER + yerel acil durum alarmı
-//    Düğüm B (NANO)         : aktüatörler (ışık, fan, perde, röle...)
+//    (Tek kart: ışık/RGB de bu karttaki şerit LED ile yapılır)
 //  İkisi de USB kablosuyla laptopa bağlıdır. Laptop "beyin"dir (Python,
 //  yapay zekâ, ses, mobil uygulama orada). Arduino'lar laptopla her satırı
 //  bir JSON mesajı olan basit bir dille konuşur. Bu dilin kuralları proje
@@ -14,13 +14,13 @@
 //
 //  BU KARTIN GÖREVLERİ
 //  -------------------
-//   1) Sensörleri okumak: sıcaklık-nem, hareket, kapı, mesafe, gaz, su,
-//      ışık, ses, RFID kart.
-//   2) Olayları laptopa bildirmek: "kapı açıldı", "biri yaklaştı"...
+//   1) Sensörleri okumak: sıcaklık, mesafe, hareket, kapı, gaz,
+//      ışık, RFID kart.
+//   2) Olayları laptopa bildirmek: "kapı açıldı", "hareket var".
 //   3) Her 2 saniyede bir tüm durumu ("state") göndermek.
-//   4) Laptoptan gelen komutları uygulamak: güvenlik modu, siren, kilit,
+//   4) Laptoptan gelen komutları uygulamak: güvenlik modu, siren, ışık/renk,
 //      LCD mesajı, eşik ayarı...
-//   5) Yangın / gaz / su baskınında laptop OLMASA BİLE buzzer'ı öttürmek.
+//   5) Yangın / gaz kaçağında laptop OLMASA BİLE buzzer'ı öttürmek.
 //
 //  DOSYALAR VE OKUMA SIRASI
 //  ------------------------
@@ -31,7 +31,8 @@
 //   5. src/sensorler.h/.cpp  : sensör okuma ve olaylar
 //   6. src/alarm.h/.cpp      : acil durum kuralları, buzzer
 //   7. src/ekran.h/.cpp      : LCD
-//   8. src/kilit_rfid.h/.cpp : servo kilit ve RFID
+//   8. src/rfid.h/.cpp       : RFID kart okuyucu
+//   9. src/serit.h/.cpp      : şerit LED (ışık ve ruh hâli rengi)
 //   src/testler/             : her parçayı tek tek deneyen küçük programlar
 //                              (ana programa dahil DEĞİL, ayrı ayrı yüklenir)
 //
@@ -57,7 +58,8 @@
 #include "sensorler.h"
 #include "alarm.h"
 #include "ekran.h"
-#include "kilit_rfid.h"
+#include "rfid.h"
+#include "serit.h"
 
 
 void setup() {
@@ -79,9 +81,10 @@ void setup() {
     //    gönderiyoruz. Bu arada gelen komutlar tamponda bekler.
     helloGonder();
 
-    // 5) Yavaş başlatmalar: LCD (~1,1 sn), RFID ve servo.
+    // 5) Yavaş başlatmalar: LCD (~1,1 sn), RFID ve şerit LED.
     ekranBaslat();
-    kilitRfidBaslat();
+    rfidBaslat();
+    seritBaslat();
 }
 
 
@@ -90,7 +93,7 @@ void loop() {
     komutlariOku();          // laptoptan komut geldiyse işle, ack gönder
     sensorleriGuncelle();    // zamanı gelen sensörleri oku, olayları gönder
     alarmGuncelle();         // acil durum kurallarını uygula, buzzer'ı yönet
-    kilitRfidGuncelle();     // servoyu bırak (zamanı geldiyse), RFID kart yokla
+    rfidGuncelle();          // RFID kart yokla
     ekranGuncelle();         // LCD'yi güncelle (saniyede bir, değiştiyse)
     periyodikDurumGonder();  // 2 saniye dolduysa "state" gönder
 }

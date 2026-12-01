@@ -1,18 +1,17 @@
 """
-simulator.py — Donanım yokken iki Arduino kartını taklit eden "sahte kartlar".
+simulator.py — Donanım yokken Arduino UNO'yu taklit eden "sahte kart".
 
 SİSTEMDEKİ GÖREVİ
     Elinde henüz Arduino yok; ama köprüyü, yapay zekâyı ve mobil uygulamayı
-    şimdiden denemek istiyorsun. Bu dosyadaki SimNano ve SimUno sınıfları,
-    gerçek firmware'in (uno-dugum-a/ ve nano-dugum-b/ klasörlerindeki C++
+    şimdiden denemek istiyorsun. Bu dosyadaki SimUno sınıfı,
+    gerçek firmware'in (uno-dugum-a/ klasöründeki C++
     kodunun) PROTOKOL.md'ye göre yaptığı işleri bellekte taklit eder:
       * Kendisine gelen JSON satırlarını okur, ack/state/event satırları üretir.
       * Hata kodları (parse, too_long, no_cmd, unknown_cmd, bad_arg, disabled).
-      * NANO: ışık kuralları, RGB, fan, röle, perdenin ZAMANLA ilerlemesi,
-        butonlar, dokunmatik, potansiyometre.
+      * Şerit LED: ışık kuralları ("son sıfır olmayan parlaklık"), RGB, all_off.
       * UNO: sensörler (DHT11'in 2 sn'de bir okunması dahil), yerel acil durum
-        alarmları (yangın/gaz/su, histerezis, 5 sn bitiş, 60 sn ısınma),
-        susturma, siren, yaklaşma, izinsiz giriş, RFID, alkış, LCD'de yazan
+        alarmları (yangın/gaz/yakınlık, histerezis, 5 sn bitiş, 60 sn ısınma),
+        susturma, siren, izinsiz giriş, RFID, LCD'de yazan
         metin (firmware'deki ekran.cpp ile aynı kalıplar) ve buzzer'ın ritmi.
       * UNO açılışta hello'yu gönderdikten sonra ~1,2 sn LCD'yi ve RFID'i
         başlatır; bu sürede komut işlemez (aşağıda "AÇILIŞ MEŞGULİYETİ").
@@ -22,8 +21,8 @@ SİSTEMDEKİ GÖREVİ
     sadece SimTasima yerine SeriTasima kullanılır; geri kalan kod aynen çalışır.
 
 GERÇEK KARTTAN BİLİNEN FARKLAR (simülatör bunları BİLEREK taklit etmez)
-    * Fan PWM ölçeklemesi ve "kick-start", röle tık sesi gibi elektriksel
-      ayrıntılar protokolde görünmediği için yok.
+    * Şerit LED'in parlaklık sınırı (SERIT_MAX_PARLAKLIK) ve piksel zamanlaması
+      gibi elektriksel ayrıntılar protokolde görünmediği için yok.
     * LCD gerçek kartta en sık 1 sn'de bir yenilenir; simülatörde her an günceldir.
     * Firmware'in kullandığı ArduinoJson kütüphanesi bazı BOZUK satırlara karşı
       PROTOKOL.md'den daha hoşgörülüdür: nesneden sonra gelen fazlalığı
@@ -33,14 +32,14 @@ GERÇEK KARTTAN BİLİNEN FARKLAR (simülatör bunları BİLEREK taklit etmez)
 
 KİMLER KULLANIYOR?
     tasima.py (SimTasima) -> satir_al(), cikis_satiri_al(), guncelle()
-    ev.py (Ev.simulator_ile) -> SimNano ve SimUno nesneleri oluşturur
+    ev.py (Ev.simulator_ile) -> SimUno nesnesi oluşturur
     __main__.py -> "sim gaz 700" gibi komutlarla sensör değerlerini değiştirir
     tests/ -> davranışları sahte saatle (Saat(gercek=False)) adım adım test eder
 
 OKUMA SIRASI
     1) Saat sınıfı (zaman nasıl taklit ediliyor)
-    2) SimKart (iki kartın ortak işleri: satır okuma, ack, hata kodları)
-    3) SimNano, 4) SimUno
+    2) SimKart (kartın ortak işleri: satır okuma, ack, hata kodları)
+    3) SimUno
 
 ZAMAN NASIL İŞLİYOR? (önemli)
     Gerçek kart loop() içinde sürekli döner ve millis() ile zamana bakar.
@@ -94,24 +93,16 @@ from .hatalar import GecersizArguman
 # davranması için aynı değerleri burada tutuyoruz. config.h'de bir değeri
 # değiştirirsen buradakini de değiştir.
 
-ISINMA_SN = 60.0              # açılıştan sonra PIR ve MQ-2 güvenilmez (ISINMA_MS)
+ISINMA_SN = 60.0              # açılıştan sonra PIR ve MQ-5 güvenilmez (ISINMA_MS)
 SUSTURMA_SN = 300.0           # silence komutunun etkisi 5 dk sürer (SUSTURMA_MS)
 ALARM_BITIS_SN = 5.0          # alarmın bitmesi için koşulun 5 sn sağlanmaması gerekir
-ALARM_HISTEREZIS = 50         # gaz/su alarmı "eşik - 50"nin altına inince bitmeye başlar
-PERIYODIK_DURUM_SN = 2.0      # UNO her 2 sn'de bir state gönderir
-MESAFE_OLCUM_ARALIGI_SN = 0.15  # HC-SR04 ölçüm sıklığı (MESAFE_ARALIK_MS)
-YAKLASMA_ART_ARDA_OLCUM = 2   # approach için eşiğin altında art arda 2 ölçüm
-YAKLASMA_HISTEREZIS_CM = 15   # tekrar approach için approach_cm + 15'in ötesine geçmeli
-RFID_TEKRAR_SN = 2.0          # aynı kart 2 sn içinde tekrar bildirilmez
-ALKIS_BEKLEME_SN = 0.3        # iki "clap" olayı arasında en az 300 ms (ALKIS_BEKLEME_MS)
-POT_ESIK = 3                  # pot olayı için en az 3 birim değişim
-POT_EN_SIK_SN = 0.15          # pot olayı en sık 150 ms'de bir
-# Perde: NANO config.h'de PERDE_TAM_ADIM = 4096 adım, adımlar arası 1200 µs
-# -> tam açılma 4096 * 0,0012 ≈ 4,9 sn.
-PERDE_TAM_SURE_SN = 4.9
+ALARM_HISTEREZIS = 50         # gaz alarmı "eşik - 50"nin altına inince bitmeye başlar
+MESAFE_PAYI_CM = 5            # yakınlık alarmı cisim "eşik + 5 cm"den uzaklaşınca bitmeye başlar
 HCSR04_MAKS_CM = 400          # HC-SR04 bundan uzağı ölçemez (yankı gelmez -> null)
+PERIYODIK_DURUM_SN = 2.0      # UNO her 2 sn'de bir state gönderir
+RFID_TEKRAR_SN = 2.0          # aynı kart 2 sn içinde tekrar bildirilmez
 DHT_OKUMA_ARALIGI_SN = 2.0    # DHT11 2 sn'de bir okunur (DHT_ARALIK_MS); ilk okuma açılıştan 2 sn sonra
-DHT_HATA_LIMITI = 3           # art arda 3 okuma hatasından sonra temp/hum null olur
+DHT_HATA_LIMITI = 3           # art arda 3 okuma hatasından sonra temp null olur
 SUSTURMA_DK_SN = 60.0         # LCD'deki "Susturuldu 5 dk" yazısı için: 1 dakika = 60 sn
 
 # UNO açılışta hello'dan sonra bu kadar süre komut işlemez (LCD ~1,05 sn +
@@ -127,11 +118,9 @@ LCD_ACILIS_YAZISI_SN = 1.0
 # UNO'nun açılıştaki eşikleri (config.h'deki varsayılanlar). config komutu
 # bunları geçici olarak değiştirir; kart yeniden başlayınca buraya döner.
 VARSAYILAN_ESIKLER = {
-    "gas": 400,          # GAZ_ESIK: MQ-2 ham değeri (0-1023)
-    "water": 300,        # SU_ESIK: su sensörü ham değeri (0-1023)
+    "gas": 400,          # GAZ_ESIK: MQ-5 ham değeri (0-1023)
     "fire_temp": 45,     # YANGIN_SICAKLIK: °C (DHT11 en fazla 50 ölçer)
-    "approach_cm": 30,   # YAKLASMA_CM: bu mesafenin altına girilince "yaklaşma"
-    "clap": 600,         # ALKIS_ESIK: ses sensörü ham değeri; bunu geçen ses = alkış
+    "near_cm": 25,       # MESAFE_ESIK_CM: bu mesafenin altı "çok yakın" alarmı
 }
 
 # guncelle() saati bu büyüklükte adımlarla ilerletir.
@@ -140,8 +129,8 @@ ADIM_SN = 0.05
 # adım otomatik büyütülür; aksi hâlde program uzun süre meşgul kalırdı.
 EN_FAZLA_ADIM_SAYISI = 4000
 
-# LCD'de alarm ekranı yazıları (PROTOKOL.md 6. bölüm). Öncelik sırası: yangın > gaz > su.
-LCD_ALARM_YAZILARI = {"fire": "!! YANGIN !!", "gas": "!! GAZ KACAGI !!", "water": "!! SU BASKINI !!"}
+# LCD'de alarm ekranı yazıları (PROTOKOL.md 6. bölüm). Öncelik sırası: yangın > gaz > yakınlık.
+LCD_ALARM_YAZILARI = {"fire": "!! YANGIN !!", "gas": "!! GAZ KACAGI !!", "near": "!! COK YAKIN !!"}
 
 
 # =============================================================================
@@ -200,12 +189,12 @@ class Saat:
 
 
 # =============================================================================
-# ORTAK KART (SimNano ve SimUno'nun atası)
+# ORTAK KART (SimUno'nun atası)
 # =============================================================================
 class SimKart:
     """İki kartın ortak davranışı: satır okuma, komut ayıklama, ack, hello.
 
-    KALITIM: SimNano ve SimUno bu sınıftan türer ("class SimNano(SimKart)").
+    KALITIM: SimUno bu sınıftan türer ("class SimUno(SimKart)").
     Ortak işler burada BİR KEZ yazılır. Karta özel işler için alt sınıflar şu
     fonksiyonları kendi bildikleri gibi yazar (buna "ezmek/override" denir):
         _ortami_kur, _karti_sifirla, _komutu_uygula, _adim, _durum_mesaji
@@ -226,7 +215,7 @@ class SimKart:
         self._kilit = threading.RLock()
 
         # Açılıştan (hello'dan) sonra kartın komut işleyemediği süre (sn).
-        # 0 = hiç beklemez (NANO). UNO'da gerçek kart ~1,2 sn meşguldür.
+        # 0 = hiç beklemez. UNO'da gerçek kart ~1,2 sn meşguldür.
         # DİKKAT: Sahte saatte (Saat(gercek=False)) zaman kendiliğinden akmaz;
         # orada 0'dan büyük verirsen komutlar ancak saat.ilerlet() ile işlenir.
         self.acilis_mesgul_sn = acilis_mesgul_sn
@@ -297,7 +286,7 @@ class SimKart:
         """Kartı yeniden başlatır: RAM'deki her şey silinir, hello gönderilir.
 
         Gerçekte iki durumda olur: seri port açılınca (Arduino otomatik resetlenir)
-        ve elektrik gidip gelince. "sim reset nano" komutu da bunu çağırır.
+        ve elektrik gidip gelince. "sim reset uno" komutu da bunu çağırır.
         """
         with self._kilit:
             simdi = self.saat.simdi()
@@ -486,7 +475,7 @@ class SimKart:
     def _alanlar_gecerli_mi(self, cmd: str, mesaj: dict, sema) -> bool:
         """Kartın yaptığı alan kontrolü. Köprüden farkı: tanımadığı alanları yok sayar."""
         for ad, alan in sema.alanlar.items():
-            # light'ın özel kuralı (PROTOKOL.md 5. bölüm, NANO firmware'i):
+            # light'ın özel kuralı (PROTOKOL.md, UNO firmware'i):
             # "level" varsa yalnızca o kullanılır ve "on"a HİÇ bakılmaz. Yani
             # {"cmd":"light","level":50,"on":5} kartta geçerlidir (ışık 50 olur).
             # (Köprünün kendi kontrolü protokol.komut_dogrula ise bilerek daha
@@ -585,172 +574,12 @@ class SimKart:
 
 
 # =============================================================================
-# DÜĞÜM B: NANO (aktüatörler)
-# =============================================================================
-class SimNano(SimKart):
-    """Arduino NANO'nun (ışık, RGB, fan, perde, röle + butonlar) taklidi."""
-
-    DUGUM = protokol.DUGUM_NANO
-
-    def _ortami_kur(self) -> None:
-        # Fiziksel girişler: insanın dokunduğu/çevirdiği şeyler.
-        self.dokunma = False      # TTP223 dokunmatik sensöre dokunuluyor mu
-        self.pot = 50             # potansiyometre 0-100
-        self._bekleyen_butonlar = []
-
-    def _karti_sifirla(self) -> None:
-        # Açılışta her şey kapalı (firmware'in setup() fonksiyonundaki gibi).
-        self.isik = 0
-        self._isik_son_sifir_olmayan = 100   # "ilk açılışta 100" kuralı
-        self.rgb = [0, 0, 0]
-        self.fan = 0
-        self.role = False
-        # Kart perdenin gerçekte nerede olduğunu bilemez; açılışta 0 kabul eder.
-        self.perde_konum = 0.0
-        self.perde_hedef = 0
-        self._perde_bildirimi_bekliyor = False
-        self._son_perde_zamani = None
-        # Girişlerin "son bildirilen" hâli: açılıştaki değer başlangıç kabul edilir,
-        # böylece kart açılır açılmaz gereksiz olay gönderilmez.
-        self._bildirilen_dokunma = self.dokunma
-        self._bildirilen_pot = self.pot
-        self._son_pot_olay_zamani = -1000.0
-        self._bekleyen_butonlar = []
-
-    # ---------------------------------------------------------------- komutlar
-    def _isik_yap(self, seviye: int) -> None:
-        self.isik = seviye
-        if seviye > 0:
-            self._isik_son_sifir_olmayan = seviye
-
-    def _komutu_uygula(self, cmd: str, mesaj: dict) -> str | None:
-        if cmd == "light":
-            # Kural (PROTOKOL.md): level varsa o; yoksa on:true -> son sıfır
-            # olmayan parlaklık; on:false -> 0.
-            if "level" in mesaj:
-                self._isik_yap(mesaj["level"])
-            elif mesaj["on"]:
-                self._isik_yap(self._isik_son_sifir_olmayan)
-            else:
-                self._isik_yap(0)
-        elif cmd == "rgb":
-            self.rgb = [mesaj["r"], mesaj["g"], mesaj["b"]]
-        elif cmd == "fan":
-            # Gerçek kartta 0 dışındaki hızlar FAN_MIN_PWM-255 aralığına ölçeklenir
-            # ve duran fan 150 ms tam güçle "kick-start" yapılır. Bunlar protokolde
-            # görünmediği için simülatör yalnızca yüzdeyi saklar.
-            self.fan = mesaj["speed"]
-        elif cmd == "curtain":
-            self.perde_hedef = mesaj["pos"]
-            # Hedefe varınca (zaten oradaysak hemen) curtain_done gönderilecek.
-            self._perde_bildirimi_bekliyor = True
-        elif cmd == "curtain_zero":
-            # Motoru oynatmadan "burası 0" kabul et; hareket varsa iptal et.
-            self.perde_konum = 0.0
-            self.perde_hedef = 0
-            self._perde_bildirimi_bekliyor = False
-        elif cmd == "relay":
-            self.role = mesaj["on"]
-        elif cmd == "all_off":
-            # Perdeye dokunmaz (PROTOKOL.md).
-            self.isik = 0
-            self.rgb = [0, 0, 0]
-            self.fan = 0
-            self.role = False
-        # ping ve status için yapılacak bir şey yok; ack/state'i SimKart halleder.
-        return None
-
-    # ---------------------------------------------------------------- zaman
-    def _adim(self, simdi: float) -> None:
-        # 1) Perde: hedefe doğru, geçen süreyle orantılı ilerle.
-        if self._son_perde_zamani is None:
-            self._son_perde_zamani = simdi
-        gecen = simdi - self._son_perde_zamani
-        self._son_perde_zamani = simdi
-        if self.perde_konum != self.perde_hedef:
-            yol = gecen * 100.0 / PERDE_TAM_SURE_SN   # bu adımda gidilecek yüzde
-            if self.perde_konum < self.perde_hedef:
-                self.perde_konum = min(float(self.perde_hedef), self.perde_konum + yol)
-            else:
-                self.perde_konum = max(float(self.perde_hedef), self.perde_konum - yol)
-        if self._perde_bildirimi_bekliyor and self.perde_konum == self.perde_hedef:
-            self._perde_bildirimi_bekliyor = False
-            self._olay("curtain_done", pos=self.perde_hedef)
-
-        # 2) Butonlar: basılan her buton için bir olay.
-        for hangisi in self._bekleyen_butonlar:
-            self._olay("button", which=hangisi)
-        self._bekleyen_butonlar = []
-
-        # 3) Dokunmatik: değiştiyse bildir.
-        if self.dokunma != self._bildirilen_dokunma:
-            self._bildirilen_dokunma = self.dokunma
-            self._olay("touch", on=self.dokunma)
-
-        # 4) Pot: en az 3 değiştiyse VE son olaydan beri 150 ms geçtiyse bildir.
-        if abs(self.pot - self._bildirilen_pot) >= POT_ESIK:
-            if simdi - self._son_pot_olay_zamani >= POT_EN_SIK_SN:
-                self._bildirilen_pot = self.pot
-                self._son_pot_olay_zamani = simdi
-                self._olay("pot", value=self.pot)
-
-    def _durum_mesaji(self) -> dict:
-        return {
-            "type": "state", "node": self.DUGUM,
-            "light": self.isik,
-            "rgb": list(self.rgb),
-            "fan": self.fan,
-            # int(x + 0.5): en yakın tam sayıya yuvarlama (pozitif sayılar için).
-            "curtain": int(self.perde_konum + 0.5),
-            "curtain_target": self.perde_hedef,
-            "relay": self.role,
-            "touch": self.dokunma,
-            "pot": self.pot,
-        }
-
-    # ------------------------------------------------- simülasyon kontrolleri
-    # Bu fonksiyonlar "fiziksel dünyayı" değiştirir: insan butona basar,
-    # pota dokunur... Hepsinde aynı kalıp var:
-    #   1) guncelle(): değişiklikten ÖNCEKİ süreyi eski değerle işle,
-    #   2) değeri değiştir,
-    #   3) guncelle(): değişikliğin etkisini (olayı) hemen üret.
-    def buton_bas(self, hangisi: str) -> None:
-        """hangisi: "mode" (Buton 1, A1) veya "silence" (Buton 2, A5)."""
-        if hangisi not in ("mode", "silence"):
-            raise ValueError("Buton 'mode' veya 'silence' olmali")
-        with self._kilit:
-            self.guncelle()
-            self._bekleyen_butonlar.append(hangisi)
-            self.guncelle()
-
-    def dokunma_ayarla(self, dokunuluyor: bool) -> None:
-        with self._kilit:
-            self.guncelle()
-            self.dokunma = bool(dokunuluyor)
-            self.guncelle()
-
-    def dokun(self) -> None:
-        """Kısa bir dokunuş: önce dokun, sonra bırak (iki olay üretir)."""
-        self.dokunma_ayarla(True)
-        self.dokunma_ayarla(False)
-
-    def pot_ayarla(self, deger: int) -> None:
-        if deger < 0 or deger > 100:
-            raise ValueError("Pot degeri 0-100 olmali")
-        with self._kilit:
-            self.guncelle()
-            self.pot = int(deger)
-            self.guncelle()
-
-
-# =============================================================================
 # DÜĞÜM A: UNO (sensörler + yerel alarm)
 # =============================================================================
 class SimUno(SimKart):
-    """Arduino UNO'nun (sensörler, yerel acil durum alarmı, LCD, servo, RFID) taklidi.
+    """Arduino UNO'nun (sensörler, yerel acil durum alarmı, LCD, RFID, şerit LED) taklidi.
 
     Parametreler (derlemede özellik kapatmayı taklit eder):
-        servo=False -> lock komutu "disabled", state'te lock_open null
         lcd=False   -> lcd komutu "disabled", LCD boş
         rfid=False  -> kart okutulunca olay gelmez
     acilis_mesgul_sn: hello'dan sonra komut işlenmeyen süre. Varsayılan 0
@@ -763,11 +592,10 @@ class SimUno(SimKart):
 
     def __init__(self, saat: Saat | None = None, kayip_orani: float = 0.0,
                  rastgele_tohum: int | None = None,
-                 servo: bool = True, lcd: bool = True, rfid: bool = True,
+                 lcd: bool = True, rfid: bool = True,
                  acilis_mesgul_sn: float = 0.0):
         # Özellik bayraklarını, atanın kurucusu çalışmadan ÖNCE ayarlıyoruz;
         # çünkü atanın kurucusu yeniden_baslat()'ı çağırıyor ve o da bunlara bakıyor.
-        self.ozellik_servo = servo
         self.ozellik_lcd = lcd
         self.ozellik_rfid = rfid
         super().__init__(saat, kayip_orani, rastgele_tohum, acilis_mesgul_sn)
@@ -775,37 +603,30 @@ class SimUno(SimKart):
     def _ortami_kur(self) -> None:
         # Odanın fiziksel durumu (kart resetlense de değişmez).
         self.sicaklik = 24.0      # °C (gerçek oda sıcaklığı)
-        self.nem = 45             # %
-        self.dht_arizali = False  # True ise DHT11 okunamıyor (art arda 3 hatadan sonra temp/hum null)
+        self.mesafe_cm = 150      # HC-SR04 önündeki cismin uzaklığı (None = yankı yok)
+        self.dht_arizali = False  # True ise DHT11 okunamıyor (art arda 3 hatadan sonra temp null)
         self.hareket = False      # PIR bir şey görüyor mu
         self.kapi_acik = False    # kapı/pencere butonu
-        self.mesafe_cm = 150      # HC-SR04 önündeki engelin uzaklığı (None = yankı yok)
-        self.gaz = 150            # MQ-2 ham değeri (temiz hava ~100-300)
-        self.su = 0               # su sensörü ham değeri (kuru)
+        self.gaz = 150            # MQ-5 ham değeri (temiz hava ~100-300)
         self.ortam_isigi = 60     # LDR, 0-100
-        self.ses = 50             # ses sensörü ham değeri (ortamın sürekli ses seviyesi)
-        self._ani_ses = None      # alkis() ile verilen tek ölçümlük ani ses
 
     def _karti_sifirla(self) -> None:
         simdi = self._acilis_zamani
         self.armed = False
         self.siren = False
-        self.kilit_acik = False
+        # Şerit LED (serit.cpp): üç kanalın şu anki değeri + "son sıfır olmayan seviye".
+        self.rgb = [0, 0, 0]
+        self._serit_son_sifir_olmayan = 100   # "ilk açılışta 100" kuralı
         # dict(...) kopya oluşturur; VARSAYILAN_ESIKLER'in kendisi değişmesin.
         self.esikler = dict(VARSAYILAN_ESIKLER)
         # Her alarm türü için: aktif mi, bitiş koşulu ne zamandan beri sağlanıyor.
-        self._alarm_aktif = {"fire": False, "gas": False, "water": False}
-        self._bitis_baslangici = {"fire": None, "gas": None, "water": None}
+        self._alarm_aktif = {"fire": False, "gas": False, "near": False}
+        self._bitis_baslangici = {"fire": None, "gas": None, "near": None}
         self.susturuldu = False
         self._susturma_baslangici = 0.0
         # Olay üretmek için "son bildirilen" değerler.
         self._bildirilen_hareket = False
         self._bildirilen_kapi = self.kapi_acik
-        self._yaklasma_sayaci = 0
-        self._yaklasma_bildirildi = False
-        self._son_mesafe_olcumu = simdi
-        self._son_alkis_zamani = -1000.0
-        self._ses_tepe = self.ses
         self._son_periyodik_durum = simdi
         self._son_rfid_uid = None
         self._son_rfid_zamani = -1000.0
@@ -815,13 +636,10 @@ class SimUno(SimKart):
         # "geçersiz" (null gönderilir), ilk okuma açılıştan 2 sn sonra yapılır.
         self._dht_gecerli = False
         self._dht_sicaklik = 0.0
-        self._dht_nem = 0
         self._dht_hata_sayaci = 0
         self._son_dht_okuma = simdi
 
     def _ozellik_kapali_mi(self, cmd: str) -> bool:
-        if cmd == "lock" and not self.ozellik_servo:
-            return True
         if cmd == "lcd" and not self.ozellik_lcd:
             return True
         return False
@@ -834,8 +652,19 @@ class SimUno(SimKart):
             self.siren = mesaj["on"]
         elif cmd == "silence":
             self._sustur()
-        elif cmd == "lock":
-            self.kilit_acik = mesaj["open"]
+        elif cmd == "light":
+            # Kural (PROTOKOL.md): level varsa o; yoksa on:true -> son sıfır
+            # olmayan seviye; on:false -> 0.
+            if "level" in mesaj:
+                self._serit_isik(mesaj["level"])
+            elif mesaj["on"]:
+                self._serit_isik(self._serit_son_sifir_olmayan)
+            else:
+                self._serit_isik(0)
+        elif cmd == "rgb":
+            self.rgb = [mesaj["r"], mesaj["g"], mesaj["b"]]
+        elif cmd == "all_off":
+            self.rgb = [0, 0, 0]
         elif cmd == "lcd":
             # Verilmeyen satır boş kalır. mesaj.get("sec", 10): "sec" yoksa 10 sn.
             satir1 = _lcd_metni(mesaj.get("l1", ""))
@@ -847,6 +676,17 @@ class SimUno(SimKart):
                 if anahtar in mesaj:
                     self.esikler[anahtar] = mesaj[anahtar]
         return None
+
+    def _serit_isik(self, seviye: int) -> None:
+        """Beyaz ışık: üç kanal da aynı değer (serit.cpp'deki seritIsikAyarla)."""
+        if seviye > 0:
+            self._serit_son_sifir_olmayan = seviye
+        deger = seviye * 255 // 100
+        self.rgb = [deger, deger, deger]
+
+    def serit_seviyesi(self) -> int:
+        """En parlak kanalın 0-100 karşılığı (serit.cpp'deki seritSeviye)."""
+        return (max(self.rgb) * 100 + 127) // 255
 
     def _sustur(self) -> None:
         """silence komutu: siren kapanır; acil durum buzzer'ı SUSTURMA_SN boyunca susar.
@@ -890,24 +730,6 @@ class SimUno(SimKart):
             if self.kapi_acik and self.armed:
                 self._olay("intrusion", src="door")
 
-        # 3) Mesafe: belirli aralıklarla ölç.
-        if simdi - self._son_mesafe_olcumu >= MESAFE_OLCUM_ARALIGI_SN:
-            self._son_mesafe_olcumu = simdi
-            self._mesafe_olcumunu_isle()
-
-        # 4) Ses ve alkış. Firmware gibi: ölçülen ses eşiğin üstündeyse ve son
-        #    alkıştan beri 300 ms geçtiyse "clap". (Ses eşiğin üstünde KALIRSA her
-        #    300 ms'de bir alkış sayılır; gerçek sensör de böyle davranır.)
-        ses = self.ses
-        if self._ani_ses is not None:
-            ses = self._ani_ses           # alkis() ile verilen tek ölçümlük ani ses
-            self._ani_ses = None
-        if ses > self._ses_tepe:
-            self._ses_tepe = ses
-        if ses >= self.esikler["clap"] and simdi - self._son_alkis_zamani >= ALKIS_BEKLEME_SN:
-            self._son_alkis_zamani = simdi
-            self._olay("clap")
-
         # 5) Acil durum alarmları.
         self._alarmlari_degerlendir(simdi, isinma)
 
@@ -923,45 +745,31 @@ class SimUno(SimKart):
         if simdi - self._son_periyodik_durum >= PERIYODIK_DURUM_SN:
             self._son_periyodik_durum = simdi
             self._gonder(self._durum_mesaji())
-            self._ses_tepe = self.ses   # "son 2 sn'nin tepesi" yeniden başlar
-
-    def _mesafe_olcumunu_isle(self) -> None:
-        mesafe = self._olculen_mesafe()
-        esik = self.esikler["approach_cm"]
-        if mesafe is not None and mesafe < esik:
-            self._yaklasma_sayaci += 1
-        else:
-            self._yaklasma_sayaci = 0
-
-        if self._yaklasma_sayaci >= YAKLASMA_ART_ARDA_OLCUM and not self._yaklasma_bildirildi:
-            self._yaklasma_bildirildi = True
-            self._olay("approach", dist_cm=mesafe)
-        elif self._yaklasma_bildirildi:
-            # Histerezis: kişi eşik + 15 cm'nin ötesine geçmeden yeni olay yok.
-            # Yankı gelmemesi (None) "önünde kimse yok" demektir.
-            if mesafe is None or mesafe > esik + YAKLASMA_HISTEREZIS_CM:
-                self._yaklasma_bildirildi = False
 
     def _alarmlari_degerlendir(self, simdi: float, isinma: bool) -> None:
         # Sıcaklık: kartın hafızasındaki SON GEÇERLİ DHT okuması (odanın o anki
         # gerçek sıcaklığı değil). Geçerli okuma yoksa None -> yangın alarmı olmaz.
         sicaklik = self._olculen_sicaklik()
         gaz_esigi = self.esikler["gas"]
-        su_esigi = self.esikler["water"]
 
         # Başlama ve bitiş koşulları (PROTOKOL.md "Yerel acil durum kuralları").
         gaz_basla = (not isinma) and self.gaz >= gaz_esigi
         gaz_bitis = self.gaz < gaz_esigi - ALARM_HISTEREZIS
         yangin_kosulu = (not isinma) and sicaklik is not None \
             and self.gaz >= gaz_esigi and sicaklik >= self.esikler["fire_temp"]
-        su_basla = self.su >= su_esigi
-        su_bitis = self.su < su_esigi - ALARM_HISTEREZIS
 
-        # Sıra firmware'deki gibi: yangın, gaz, su. (İkisi aynı anda başlarsa
+        # Sıra firmware'deki gibi: yangın, gaz. (İkisi aynı anda başlarsa
         # önce "fire on", sonra "gas on" olayı gelir.)
         self._alarm_adimi("fire", yangin_kosulu, not yangin_kosulu, simdi)
         self._alarm_adimi("gas", gaz_basla, gaz_bitis, simdi)
-        self._alarm_adimi("water", su_basla, su_bitis, simdi)
+
+        # HC-SR04: cisim eşikten yakınsa "near" alarmı (donanım ekibinin kodundaki
+        # 25 cm kuralı). Isınmadan etkilenmez. Yankı yoksa (None) uzaklaşmış sayılır.
+        mesafe = self._olculen_mesafe()
+        esik = self.esikler["near_cm"]
+        yakin_basla = mesafe is not None and mesafe <= esik
+        yakin_bitis = mesafe is None or mesafe > esik + MESAFE_PAYI_CM
+        self._alarm_adimi("near", yakin_basla, yakin_bitis, simdi)
 
     def _alarm_adimi(self, tur: str, basla: bool, bitis: bool, simdi: float) -> None:
         """Tek bir alarm türünün başlama/bitiş mantığı."""
@@ -994,7 +802,7 @@ class SimUno(SimKart):
 
         Firmware'deki kural: Tek bir hatalı okuma normaldir (kablo gürültüsü);
         hemen null demek yerine son iyi değer korunur. Art arda 3 hata olursa
-        sensör gerçekten yok/bozuk sayılır ve temp/hum null olur.
+        sensör gerçekten yok/bozuk sayılır ve temp null olur.
         """
         if self.dht_arizali:
             self._dht_hata_sayaci = min(255, self._dht_hata_sayaci + 1)
@@ -1003,7 +811,6 @@ class SimUno(SimKart):
             return
         # DHT11 yalnızca 0-50 °C ölçebilir; dışını kırpıyoruz.
         self._dht_sicaklik = round(min(50.0, max(0.0, float(self.sicaklik))), 1)
-        self._dht_nem = int(min(100, max(0, self.nem)))
         self._dht_gecerli = True
         self._dht_hata_sayaci = 0
 
@@ -1013,13 +820,8 @@ class SimUno(SimKart):
             return None
         return self._dht_sicaklik
 
-    def _olculen_nem(self) -> int | None:
-        """Kartın bildiği son nem (geçerli okuma yoksa None)."""
-        if not self._dht_gecerli:
-            return None
-        return self._dht_nem
-
     def _olculen_mesafe(self) -> int | None:
+        """HC-SR04'ün ölçtüğü mesafe (cm). Cisim yoksa ya da çok uzaksa None."""
         if self.mesafe_cm is None or self.mesafe_cm > HCSR04_MAKS_CM:
             return None
         return int(self.mesafe_cm)
@@ -1031,43 +833,38 @@ class SimUno(SimKart):
             liste.append("fire")
         elif self._alarm_aktif["gas"]:
             liste.append("gas")
-        if self._alarm_aktif["water"]:
-            liste.append("water")
+        if self._alarm_aktif["near"]:
+            liste.append("near")
         return liste
 
     def _durum_mesaji(self) -> dict:
-        lock_open = self.kilit_acik if self.ozellik_servo else None
         return {
             "type": "state", "node": self.DUGUM,
             "temp": self._olculen_sicaklik(),
-            "hum": self._olculen_nem(),
             # Isınmada PIR'a güvenilmez; firmware de bu sürede false gösterir.
             "motion": self._bildirilen_hareket,
             "door_open": self.kapi_acik,
             "dist_cm": self._olculen_mesafe(),
             "gas": self.gaz,
-            "water": self.su,
             "light": self.ortam_isigi,
-            "sound": max(self._ses_tepe, self.ses),
             "armed": self.armed,
             "alarms": self.listelenen_alarmlar(),
             "silenced": self.susturuldu,
             "siren": self.siren,
-            "lock_open": lock_open,
+            "lamp": self.serit_seviyesi(),
+            "rgb": list(self.rgb),
             "warming": self.isinmada_mi(),
         }
 
     # ------------------------------------------------- donanım çıktıları (bilgi)
     def buzzer_durumu(self) -> str:
-        """Buzzer şu an ne yapıyor? "kapali", "alarm_hizli" (200/200 ms),
-        "alarm_yavas" (600/600 ms) veya "siren" (sürekli)."""
+        """Buzzer şu an ne yapıyor? "kapali", "alarm_hizli" (180 ms'de bir yüksek/alçak ses)
+        veya "siren" (sürekli)."""
         with self._kilit:
             alarmlar = self.listelenen_alarmlar()
             # Acil durum ritmi sirenden önceliklidir.
             if alarmlar and not self.susturuldu:
-                if "fire" in alarmlar or "gas" in alarmlar:
-                    return "alarm_hizli"
-                return "alarm_yavas"
+                return "alarm_hizli"
             if self.siren:
                 return "siren"
             return "kapali"
@@ -1078,10 +875,10 @@ class SimUno(SimKart):
         uno-dugum-a/src/ekran.cpp'deki mantığın kopyasıdır; aynı öncelik
         sırası ve aynı metin kalıpları. (Tek fark: gerçek LCD en sık 1 sn'de
         bir yenilenir, burada her an günceldir.) Öncelik:
-          1) Alarm ekranı (yangın > gaz > su), alt satırda ölçülen değer
+          1) Alarm ekranı (yangın > gaz > yakınlık), alt satırda ölçülen değer
              veya susturulduysa "Susturuldu N dk"
           2) lcd komutuyla gelen geçici mesaj
-          3) Durum ekranı: "Sic 24.0C Nem45%" ve ısınmada "Isiniyor 42 sn",
+          3) Durum ekranı: "Sicaklik 24.0C" ve ısınmada "Isiniyor 42 sn",
              sonra "Kapi:Kapali " (+ güvenlik modu açıksa "Koru")
         Her satır en fazla 16 karakterdir (firmware'deki snprintf de keser).
         """
@@ -1112,7 +909,8 @@ class SimUno(SimKart):
         elif tur == "gas":
             satir2 = f"Gaz degeri: {self.gaz}"
         else:
-            satir2 = f"Su degeri: {self.su}"
+            mesafe = self._olculen_mesafe()
+            satir2 = "Mesafe: --" if mesafe is None else f"Mesafe: {mesafe} cm"
         if self.susturuldu:
             satir2 = f"Susturuldu {self._susturma_kalan_dakika()} dk"
         return (LCD_ALARM_YAZILARI[tur], satir2[:protokol.LCD_GENISLIK])
@@ -1120,9 +918,9 @@ class SimUno(SimKart):
     def _durum_ekrani(self) -> tuple:
         """Normal durum ekranı (ekran.cpp: durumEkraniHazirla)."""
         if self._dht_gecerli:
-            satir1 = f"Sic {self._dht_sicaklik:4.1f}C Nem{self._dht_nem}%"
+            satir1 = f"Sicaklik {self._dht_sicaklik:4.1f}C"
         else:
-            satir1 = "Sic --.-C Nem--%"
+            satir1 = "Sicaklik --.-C"
         if self.isinmada_mi():
             satir2 = f"Isiniyor {self._isinma_kalan_saniye()} sn"
         else:
@@ -1161,20 +959,30 @@ class SimUno(SimKart):
         return (toplam_ms - gecen_ms + dakika_ms - 1) // dakika_ms
 
     # ------------------------------------------------- simülasyon kontrolleri
-    # Hepsi aynı kalıbı izler (SimNano'daki açıklamaya bak): guncelle, değiştir, guncelle.
+    # Hepsi aynı kalıbı izler (aşağıdaki sicaklik_ayarla'ya bak): guncelle, değiştir, guncelle.
     def sicaklik_ayarla(self, derece: float) -> None:
         """Odanın gerçek sıcaklığını değiştirir. Kart DHT11'i 2 sn'de bir
         okuduğu için yeni değer state'e ve alarm kararına en geç 2 sn sonra
-        yansır (nem_ayarla ve dht_arizasi_ayarla için de aynı)."""
+        yansır (dht_arizasi_ayarla için de aynı)."""
         with self._kilit:
             self.guncelle()
             self.sicaklik = float(derece)
             self.guncelle()
 
-    def nem_ayarla(self, yuzde: int) -> None:
+    def mesafe_ayarla(self, cm) -> None:
+        """HC-SR04'ün önündeki cismin uzaklığını ayarlar. None: önde cisim yok."""
+        if cm is not None and (cm < 0 or cm > 1000):
+            raise ValueError("Mesafe 0-1000 cm olmali (ya da yok)")
         with self._kilit:
             self.guncelle()
-            self.nem = int(yuzde)
+            self.mesafe_cm = None if cm is None else int(cm)
+            self.guncelle()
+
+    def sustur_butonuna_bas(self) -> None:
+        """D6'daki fiziksel sustur butonuna basılır (silence komutuyla aynı etki)."""
+        with self._kilit:
+            self.guncelle()
+            self._sustur()
             self.guncelle()
 
     def dht_arizasi_ayarla(self, arizali: bool) -> None:
@@ -1190,42 +998,12 @@ class SimUno(SimKart):
             self.gaz = int(deger)
             self.guncelle()
 
-    def su_ayarla(self, deger: int) -> None:
-        _analog_kontrol(deger)
-        with self._kilit:
-            self.guncelle()
-            self.su = int(deger)
-            self.guncelle()
-
     def ortam_isigi_ayarla(self, yuzde: int) -> None:
         if yuzde < 0 or yuzde > 100:
             raise ValueError("Isik 0-100 olmali")
         with self._kilit:
             self.guncelle()
             self.ortam_isigi = int(yuzde)
-            self.guncelle()
-
-    def ses_ayarla(self, deger: int) -> None:
-        _analog_kontrol(deger)
-        with self._kilit:
-            self.guncelle()
-            self.ses = int(deger)
-            self.guncelle()
-
-    def alkis(self, deger: int = 900) -> None:
-        """Tek bir el çırpma: ses yalnızca BİR ölçüm boyunca 'deger' olur, sonra
-        ortam sesine (self.ses) döner. ses_ayarla() ise kalıcı seviye ayarlar."""
-        _analog_kontrol(deger)
-        with self._kilit:
-            self.guncelle()
-            self._ani_ses = int(deger)
-            self.guncelle()
-
-    def mesafe_ayarla(self, cm: int | None) -> None:
-        """cm=None: önünde hiçbir şey yok (yankı gelmiyor)."""
-        with self._kilit:
-            self.guncelle()
-            self.mesafe_cm = cm
             self.guncelle()
 
     def hareket_ayarla(self, var: bool) -> None:

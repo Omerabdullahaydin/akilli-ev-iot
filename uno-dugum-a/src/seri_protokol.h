@@ -6,7 +6,7 @@
 //  ----------------------
 //  PROTOKOL.md'deki "sözleşme"nin Arduino tarafındaki uygulaması:
 //    - Laptoptan satır satır gelen JSON komutlarını okur ve çalıştırır
-//      (ping, status, arm, siren, silence, lock, lcd, config).
+//      (ping, status, arm, siren, silence, light, rgb, all_off, lcd, config).
 //    - Her komuta TAM OLARAK BİR "ack" (alındı/cevap) gönderir.
 //    - "hello" (açılış) ve "state" (durum) mesajlarını gönderir.
 //
@@ -35,6 +35,5 @@ void komutlariOku();
 // "state" mesajını HEMEN gönderir.
 void durumGonder();
 
-// loop() içinde sürekli: DURUM_ARALIK_MS (2 sn) dolduysa "state" gönderir,
-// ardından "sound" için ses tepesini sıfırlar (yeni 2 saniye başlar).
+// loop() içinde sürekli: DURUM_ARALIK_MS (2 sn) dolduysa "state" gönderir.
 void periyodikDurumGonder();

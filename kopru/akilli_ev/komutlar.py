@@ -10,7 +10,7 @@ SİSTEMDEKİ GÖREVİ
     Bu karar DOĞRUDAN çalıştırılmaz; önce calistir() fonksiyonundan geçer:
       1) Komut listede mi?                  değilse -> IzinYok
       2) Argümanlar doğru tür ve aralıkta mı? değilse -> GecersizArguman
-      3) Komut kritik mi (kilit, alarm...)?  onay yoksa -> OnayGerekli
+      3) Komut kritik mi (alarm, siren...)?  onay yoksa -> OnayGerekli
       4) Hepsi tamamsa Ev'deki ilgili metodu çağırır.
 
     Neden bu kadar dikkat? Dil modelleri bazen "uydurur" (hallucination):
@@ -62,7 +62,7 @@ class KomutTanimi:
 # fonksiyonun kendisini tabloya koyuyoruz. Sonra şöyle çağrılır:
 #     Ev.isik_ayarla(ev, seviye=80)   ki bu,   ev.isik_ayarla(seviye=80)   ile aynıdır.
 IZINLI_KOMUTLAR = {
-    # ---------------------------------------------------------------- NANO
+    # ------------------------------------------------- ŞERİT LED (UNO)
     "isik_ayarla": KomutTanimi(
         fonksiyon=Ev.isik_ayarla,
         aciklama="Odanin isigini ayarlar. 'seviye' 0-100 parlaklik (0 kapali) "
@@ -76,36 +76,16 @@ IZINLI_KOMUTLAR = {
     ),
     "rgb_ayarla": KomutTanimi(
         fonksiyon=Ev.rgb_ayarla,
-        aciklama="Ruh hali RGB isiginin rengini ayarlar (her kanal 0-255).",
+        aciklama="Serit LED'in ruh hali rengini ayarlar (her kanal 0-255).",
         argumanlar={
             "r": Arguman(int, "Kirmizi 0-255", 0, 255, zorunlu=True),
             "g": Arguman(int, "Yesil 0-255", 0, 255, zorunlu=True),
             "b": Arguman(int, "Mavi 0-255", 0, 255, zorunlu=True),
         },
     ),
-    "fan_ayarla": KomutTanimi(
-        fonksiyon=Ev.fan_ayarla,
-        aciklama="Fan hizini ayarlar (0 dur, 100 tam hiz).",
-        argumanlar={"hiz": Arguman(int, "Hiz yuzdesi 0-100", 0, 100, zorunlu=True)},
-    ),
-    "perde_ayarla": KomutTanimi(
-        fonksiyon=Ev.perde_ayarla,
-        aciklama="Perdeyi hedef konuma goturur (0 kapali, 100 acik).",
-        argumanlar={"konum": Arguman(int, "Konum yuzdesi 0-100", 0, 100, zorunlu=True)},
-    ),
-    "perde_sifirla": KomutTanimi(
-        fonksiyon=Ev.perde_sifirla,
-        aciklama="Kalibrasyon: perde elle kapatildiktan sonra mevcut konumu 0 kabul eder.",
-        argumanlar={},
-    ),
-    "role_ayarla": KomutTanimi(
-        fonksiyon=Ev.role_ayarla,
-        aciklama="Roleye bagli cihazi acar/kapatir.",
-        argumanlar={"acik": Arguman(bool, "true: ac, false: kapat", zorunlu=True)},
-    ),
     "hepsini_kapat": KomutTanimi(
         fonksiyon=Ev.hepsini_kapat,
-        aciklama="Isik, RGB, fan ve roleyi kapatir (perdeye dokunmaz).",
+        aciklama="Serit LED isigini ve rengini kapatir.",
         argumanlar={},
     ),
     # ---------------------------------------------------------------- UNO
@@ -127,12 +107,6 @@ IZINLI_KOMUTLAR = {
         argumanlar={},
         kritik=True,
     ),
-    "kilit": KomutTanimi(
-        fonksiyon=Ev.kilit,
-        aciklama="Kapi kilidini acar (true) veya kilitler (false).",
-        argumanlar={"acik": Arguman(bool, "true: kilidi ac, false: kilitle", zorunlu=True)},
-        kritik=True,
-    ),
     "lcd_yaz": KomutTanimi(
         fonksiyon=Ev.lcd_yaz,
         aciklama="LCD ekranda gecici mesaj gosterir (satir basina en fazla 16 karakter).",
@@ -149,12 +123,10 @@ IZINLI_KOMUTLAR = {
         aciklama="Sensor esiklerini degistirir (kalibrasyon).",
         argumanlar={
             "gaz": Arguman(int, "Gaz alarm esigi 0-1023", 0, 1023),
-            "su": Arguman(int, "Su alarm esigi 0-1023", 0, 1023),
             "yangin_sicaklik": Arguman(int, "Yangin sicaklik esigi 0-50 C", 0, 50),
-            "yaklasma_cm": Arguman(int, "Yaklasma mesafesi 5-200 cm", 5, 200),
-            "alkis": Arguman(int, "Alkis ses esigi 0-1023", 0, 1023),
+            "yakin_cm": Arguman(int, "Yakinlik alarmi mesafesi 5-200 cm", 5, 200),
         },
-        en_az_biri=("gaz", "su", "yangin_sicaklik", "yaklasma_cm", "alkis"),
+        en_az_biri=("gaz", "yangin_sicaklik", "yakin_cm"),
         kritik=True,
     ),
     # ---------------------------------------------------------------- okuma

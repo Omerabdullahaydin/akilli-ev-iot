@@ -19,7 +19,7 @@ SİSTEMDEKİ GÖREVİ
     fonksiyonuna iletir (ev.py'deki Ev bu dinleyiciyi verir).
 
 KİMLER KULLANIYOR?
-    ev.py -> Ev, NANO ve UNO için birer Dugum oluşturur.
+    ev.py -> Ev, UNO için bir Dugum oluşturur.
     Dugum de protokol.py (kodla/çöz) ve tasima.py (bayt taşıma) kullanır.
 
 OKUMA SIRASI
@@ -72,7 +72,7 @@ class Dugum:
 
     Parametreler:
         tasima: SeriTasima veya SimTasima nesnesi
-        ad: loglarda görünen ad ("nano" / "uno")
+        ad: loglarda görünen ad ("uno")
         beklenen_dugum: "A" veya "B". Verilirse yanlış kart takılınca uyarır ve
             o kartın tanımadığı komutları göndermeden reddeder.
         dinleyici: fonksiyon(dugum, tur, mesaj). tur şunlardan biri:
@@ -91,7 +91,7 @@ class Dugum:
             Bizim 0,3 sn x 3 deneme = 0,9 sn'lik beklememiz bundan kısa olduğu
             için komut boşuna "zaman aşımı" alırdı (üstelik kart onu sonradan
             yine de uygulardı). Bu yüzden hello'dan sonra bu süre dolana kadar
-            komut göndermeyi bekletiyoruz. 0 = bekleme yok (NANO).
+            komut göndermeyi bekletiyoruz. 0 = bekleme yok.
     """
 
     def __init__(self, tasima, ad: str, beklenen_dugum: str | None = None,
@@ -141,6 +141,16 @@ class Dugum:
     def bagli(self) -> bool:
         """Şu an bağlı mı? @property sayesinde dugum.bagli diye (parantezsiz) okunur."""
         return self._bagli
+
+    @property
+    def son_baglanti_hatasi(self):
+        """Port en son NEDEN açılamadı? (hata nesnesi; hiç hata olmadıysa None)
+
+        Salt okunur. Örneğin metninde "PermissionError" geçiyorsa port başka bir
+        programda açıktır. ev_arkadasi_backend.py bunu kullanıcıya anlaşılır bir
+        mesajla anlatmak için okur.
+        """
+        return self._son_baglanti_hatasi
 
     def baslat(self) -> None:
         """Bağlantıyı açmayı dener ve okuma thread'ini başlatır.
@@ -418,7 +428,7 @@ class Dugum:
             # Diğer modüller (örn. mobil uygulama) bunu tarih/saate çevirebilir.
             self.son_durum_zamani = time.time()
         # hello'yu kaçırdıysak kim olduğumuzu state'ten de öğrenebiliriz.
-        if self.dugum_adi is None and mesaj.get("node") in (protokol.DUGUM_UNO, protokol.DUGUM_NANO):
+        if self.dugum_adi is None and mesaj.get("node") == protokol.DUGUM_UNO:
             self.dugum_adi = mesaj["node"]
             self._kimlik_ogrenildi.set()
         self._durum_geldi.set()

@@ -1,0 +1,29 @@
+{
+  "_aciklama": [
+    "Modül 1'in (sesli asistan, config/devices.json) cihazlarını Modül 2'nin Arduino UNO'suna bağlayan ayar dosyası.",
+    "Kullanan: iot/kopru/arduino_ile_baslat.py (ve akilli_ev/ev_arkadasi_backend.py). Modül 1'in dosyalarına dokunulmaz.",
+    "JSON'da yorum satırı yoktur; '_' ile başlayan alanlar açıklamadır, program onları atlar.",
+    "backend: 'arduino_sim' = bizim protokol simülatörümüz (donanımsız, sahte UNO); 'arduino' = gerçek kart (USB).",
+    "  EV_ARKADASI_BACKEND ortam değişkeni bu seçimi ezer; başlatıcının --backend seçeneği ikisini de ezer.",
+    "portlar: null = kartı otomatik bul (her COM portu ~3 sn). Biliyorsan 'COM7' gibi yaz (ya da --uno ver).",
+    "baglanti_bekleme_sn: asistan açılırken kart için en fazla kaç saniye beklensin; dolarsa asistan yine açılır.",
+    "eslemeler: devices.json'daki cihaz kimliği -> karttaki karşılığı. tur: isik (UNO şerit LED, beyaz),",
+    "  sicaklik (UNO DHT11), termostat (sıcaklığı takip eder, şerit LED ile uyarır). Burada OLMAYAN cihazlar",
+    "  (salon_fan, yatak_odasi_isik, mutfak_isik ...) Modül 1'in kendi simülasyonunda çalışmaya devam eder.",
+    "  Elimizde fan, röle ve perde donanımı olmadığı için 'fan' türü yoktur.",
+    "termostat: sicaklik <= hedef - histerezis_c olunca 'soğuk' (şerit MAVİ), sicaklik >= hedef + sogutma_payi_c olunca",
+    "  'sıcak' (şerit KIRMIZI) sayılır; hedefe yaklaşınca uyarı söner. Şerit zaten açıksa (kullanıcının ışığı) ona dokunulmaz.",
+    "  Şeride hiç dokunulmasın istiyorsan serit_uyarisi: false yaz.",
+    "DONANIM EKİBİNİN KODU (uno-onun-kodu): sıcaklık sensörü yok, bu yüzden 'sicaklik' ve 'termostat' eşlemeleri çıkarıldı (bu cihazlar Modül 1'in kendi simülasyonunda çalışır). DHT11 eklenirse donanim.sicaklikli.json'daki eşlemeleri geri koy."
+  ],
+  "backend": "arduino_sim",
+  "portlar": {
+    "uno": null
+  },
+  "baglanti_bekleme_sn": 20,
+  "eslemeler": {
+    "salon_isik": {
+      "tur": "isik"
+    }
+  }
+}

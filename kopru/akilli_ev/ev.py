@@ -15,9 +15,8 @@ SİSTEMDEKİ GÖREVİ
     basit bir ön yüz koymak.
 
     Ev ayrıca şu "akıllı" işleri kendiliğinden yapar:
-      * Kart yeniden başlarsa NANO'nun ışık/RGB/fan/röle ayarlarını ve UNO'nun
-        güvenlik modu/eşik ayarlarını geri yükler (perde HARİÇ, aşağıda neden).
-      * NANO'daki "alarmı sustur" butonuna basılınca UNO'ya silence gönderir.
+      * Kart yeniden başlarsa şerit LED'in (ışık/RGB) ayarını ve UNO'nun
+        güvenlik modu/eşik ayarlarını geri yükler.
       * Olayları AYRI bir thread'de dinleyicilere dağıtır (kilitlenmeyi önlemek için).
 
 KİMLER KULLANIYOR?
@@ -27,7 +26,7 @@ KİMLER KULLANIYOR?
 
 OKUMA SIRASI
     1) Ev.simulator_ile ve Ev.seri_porttan (Ev nasıl oluşturulur)
-    2) "Cihaz komutları" bölümü (isik_ayarla, fan_ayarla, ...)
+    2) "Cihaz komutları" bölümü (isik_ayarla, rgb_ayarla, ...)
     3) "Olay dağıtımı" bölümü (thread + Queue; neden gerekli)
     4) "Kart yeniden başlayınca geri yükleme" bölümü
 
@@ -47,7 +46,7 @@ from dataclasses import dataclass
 from . import protokol, simulator
 from .dugum import Dugum
 from .hatalar import AkilliEvHatasi, BaglantiYok, BilinmeyenOda, GecersizArguman
-from .simulator import Saat, SimNano, SimUno
+from .simulator import Saat, SimUno
 from .tasima import SeriTasima, SimTasima, kartlari_bul
 
 log = logging.getLogger(__name__)
@@ -58,7 +57,7 @@ log = logging.getLogger(__name__)
 # RFID'i (~0,1 sn) başlatır. Bu ~1,2 sn boyunca loop() çalışmadığı için gelen
 # komutlar kartın tamponunda bekler, ack gelmez. Köprü bu yüzden UNO'nun
 # hello'sundan sonra bu kadar saniye bekleyip ancak ondan sonra komut gönderir.
-# 1,5 = ölçülen ~1,2 sn + güvenlik payı. NANO'da böyle bir bekleme yok (0).
+# 1,5 = ölçülen ~1,2 sn + güvenlik payı.
 UNO_ACILIS_MESGUL_SN = 1.5
 
 # Oda kayıt defteri: hangi odada hangi cihaz var. Şimdilik prototipte tek oda
@@ -69,10 +68,9 @@ ODALAR = {
     "salon": {"isik": True},
 }
 
-# Port adlarını elle vermek için ortam değişkenleri (PowerShell'de:
-#   $env:AKILLI_EV_NANO_PORT = "COM5"  ). Ortam değişkeni, program dışından
+# Port adını elle vermek için ortam değişkeni (PowerShell'de:
+#   $env:AKILLI_EV_UNO_PORT = "COM7"  ). Ortam değişkeni, program dışından
 # programa ayar geçirmenin bir yoludur.
-ORTAM_NANO_PORT = "AKILLI_EV_NANO_PORT"
 ORTAM_UNO_PORT = "AKILLI_EV_UNO_PORT"
 
 
@@ -80,21 +78,18 @@ ORTAM_UNO_PORT = "AKILLI_EV_UNO_PORT"
 class Simulasyon:
     """Ev.simulator_ile() ile oluşturulan sahte dünyaya erişim (sadece simülasyonda dolu)."""
 
-    nano: SimNano
     uno: SimUno
     saat: Saat
-    nano_tasima: SimTasima
     uno_tasima: SimTasima
 
     def zamani_ilerlet(self, saniye: float) -> None:
-        """Simülasyon saatini ileri sarar ve iki kartın bu süreyi işlemesini sağlar."""
+        """Simülasyon saatini ileri sarar ve kartın bu süreyi işlemesini sağlar."""
         self.saat.ilerlet(saniye)
-        self.nano.guncelle()
         self.uno.guncelle()
 
 
 class Ev:
-    """Akıllı evin tamamı: NANO (aktüatörler) + UNO (sensörler/alarm).
+    """Akıllı evin tamamı: tek Arduino UNO (sensörler, alarm, şerit LED).
 
     Doğrudan Ev(...) ile de oluşturulabilir ama genelde şu iki kısa yol kullanılır:
         Ev.simulator_ile()   -> donanımsız deneme
@@ -105,14 +100,14 @@ class Ev:
             ev.isik_ayarla(seviye=50)
     """
 
-    def __init__(self, nano_tasima=None, uno_tasima=None, *,
+    def __init__(self, uno_tasima=None, *,
                  hello_bekleme: float = 3.0,
                  komut_zaman_asimi: float = 0.3,
                  komut_deneme: int = 3,
                  yeniden_baglanma_araligi: float = 2.0,
                  uno_acilis_bekleme: float = UNO_ACILIS_MESGUL_SN):
         """Parametreler (hepsi isteğe bağlı; '*' işaretinden sonrakiler yalnızca ad=değer ile verilir):
-            hello_bekleme: açılışta her kartın hello'su için en fazla kaç sn beklenir
+            hello_bekleme: açılışta kartın hello'su için en fazla kaç sn beklenir
             komut_zaman_asimi, komut_deneme: bir komutun ack'i için bekleme (sn)
                 ve toplam gönderim sayısı (0,3 sn x 3)
             yeniden_baglanma_araligi: kablo çıkınca kaç sn'de bir yeniden denenir
@@ -138,9 +133,10 @@ class Ev:
         self._komut_kilidi = threading.RLock()
 
         # --- Kart yeniden başlarsa geri yüklenecek "istenen durum" ---
-        self._istenen_nano = {}            # örn. {"light": 80, "rgb": (255,0,0)}
-        self._istenen_uno = {"config": {}}  # örn. {"armed": True, "config": {"gas": 450}}
-        # NANO'nun "son sıfır olmayan parlaklık" kuralının laptoptaki kopyası
+        # "serit": şeride EN SON verilen komut, örn. ("light", 80) veya ("rgb", (255,0,0)).
+        # İkisi de aynı şeridi sürdüğü için yalnızca sonuncusu geri yüklenir.
+        self._istenen_uno = {"config": {}}  # örn. {"armed": True, "config": {"gas": 450}, "serit": ("light", 80)}
+        # Kartın "son sıfır olmayan parlaklık" kuralının laptoptaki kopyası
         # (isik_ayarla(acik=True) hangi seviyeye çıkacak, bilmek için).
         self._isik_son_seviye = 100
 
@@ -150,11 +146,7 @@ class Ev:
         self._kapandi = False
 
         # --- Düğümler ---
-        self.nano = None
         self.uno = None
-        if nano_tasima is not None:
-            self.nano = Dugum(nano_tasima, "nano", protokol.DUGUM_NANO,
-                              self._dugumden_haber, yeniden_baglanma_araligi)
         if uno_tasima is not None:
             self.uno = Dugum(uno_tasima, "uno", protokol.DUGUM_UNO,
                              self._dugumden_haber, yeniden_baglanma_araligi,
@@ -166,8 +158,7 @@ class Ev:
                                           name="akilli-ev-olay-dagitici", daemon=True)
         self._dagitici.start()
 
-        # İki kartı aynı anda başlat, sonra ikisinin hello'sunu bekle.
-        # (Önce ikisini de başlatıyoruz ki 2'şer saniyelik açılışları üst üste binsin.)
+        # Kartı başlat, sonra hello'sunu bekle.
         for dugum in self._dugumler():
             dugum.baslat()
         for dugum in self._dugumler():
@@ -190,7 +181,7 @@ class Ev:
     @classmethod
     def simulator_ile(cls, saat: Saat | None = None, kayip_orani: float = 0.0,
                       rastgele_tohum: int | None = None, **ayarlar) -> "Ev":
-        """Donanım olmadan, iki sahte kartla çalışan bir Ev oluşturur.
+        """Donanım olmadan, sahte bir UNO ile çalışan bir Ev oluşturur.
 
         saat: Saat(gercek=False) verilirse zaman sadece ilerlet() ile akar (testler).
         kayip_orani: satırların yüzde kaçı "kablodan kaybolsun" (tekrar deneme testi).
@@ -211,53 +202,35 @@ class Ev:
             # setdefault: anahtar sözlükte YOKSA ekler; çağıran kendisi bir
             # değer verdiyse ona dokunmaz.
             ayarlar.setdefault("uno_acilis_bekleme", 0.0)
-        sim_nano = SimNano(saat, kayip_orani, rastgele_tohum)
         sim_uno = SimUno(saat, kayip_orani, rastgele_tohum, acilis_mesgul_sn=uno_mesgul)
-        nano_tasima = SimTasima(sim_nano)
         uno_tasima = SimTasima(sim_uno)
-        ev = cls(nano_tasima, uno_tasima, **ayarlar)
-        ev.simulasyon = Simulasyon(sim_nano, sim_uno, saat, nano_tasima, uno_tasima)
+        ev = cls(uno_tasima, **ayarlar)
+        ev.simulasyon = Simulasyon(sim_uno, saat, uno_tasima)
         return ev
 
     @classmethod
-    def seri_porttan(cls, nano_port: str | None = None, uno_port: str | None = None,
-                     **ayarlar) -> "Ev":
-        """Gerçek kartlara bağlanır.
+    def seri_porttan(cls, uno_port: str | None = None, **ayarlar) -> "Ev":
+        """Gerçek karta bağlanır.
 
-        Port seçme sırası (her kart için ayrı ayrı):
-            1) Fonksiyona verilen port (örn. nano_port="COM5")
-            2) Ortam değişkeni (AKILLI_EV_NANO_PORT / AKILLI_EV_UNO_PORT)
+        Port seçme sırası:
+            1) Fonksiyona verilen port (örn. uno_port="COM7")
+            2) Ortam değişkeni (AKILLI_EV_UNO_PORT)
             3) Otomatik arama: bütün COM portlarını açıp hello'ya bakmak
         """
         # "a or b": a boş/None ise b'yi kullan.
-        nano_port = nano_port or os.environ.get(ORTAM_NANO_PORT) or None
         uno_port = uno_port or os.environ.get(ORTAM_UNO_PORT) or None
 
-        if nano_port is None or uno_port is None:
-            log.info("Kartlar araniyor (her port ~3 sn)...")
-            bilinen = []
-            if nano_port:
-                bilinen.append(nano_port)
-            if uno_port:
-                bilinen.append(uno_port)
-            bulunan = kartlari_bul(atla=bilinen)
-            if nano_port is None:
-                nano_port = bulunan.get(protokol.DUGUM_NANO)
-            if uno_port is None:
-                uno_port = bulunan.get(protokol.DUGUM_UNO)
-
-        if nano_port is None and uno_port is None:
-            raise BaglantiYok(
-                "Hicbir kart bulunamadi. USB kablosunu, Aygit Yoneticisi'ndeki COM "
-                "numarasini ve Serial Monitor'un kapali oldugunu kontrol et.")
-        if nano_port is None:
-            log.warning("NANO bulunamadi; yalnizca UNO ile devam ediliyor")
         if uno_port is None:
-            log.warning("UNO bulunamadi; yalnizca NANO ile devam ediliyor")
+            log.info("Kart araniyor (her port ~3 sn)...")
+            bulunan = kartlari_bul()
+            uno_port = bulunan.get(protokol.DUGUM_UNO)
 
-        nano_tasima = SeriTasima(nano_port) if nano_port else None
-        uno_tasima = SeriTasima(uno_port) if uno_port else None
-        return cls(nano_tasima, uno_tasima, **ayarlar)
+        if uno_port is None:
+            raise BaglantiYok(
+                "UNO bulunamadi. USB kablosunu, Aygit Yoneticisi'ndeki COM "
+                "numarasini ve Serial Monitor'un kapali oldugunu kontrol et.")
+
+        return cls(SeriTasima(uno_port), **ayarlar)
 
     # 'with' desteği: __enter__ bloğa girerken, __exit__ çıkarken çağrılır.
     def __enter__(self) -> "Ev":
@@ -284,18 +257,13 @@ class Ev:
     def _dugumler(self) -> list:
         """Var olan (None olmayan) düğümlerin listesi."""
         liste = []
-        if self.nano is not None:
-            liste.append(self.nano)
         if self.uno is not None:
             liste.append(self.uno)
         return liste
 
     def _gonder(self, dugum_harfi: str, cmd: str, **alanlar) -> dict:
         """İlgili karta komut gönderir (Ev'in bütün komutları buradan geçer)."""
-        if dugum_harfi == protokol.DUGUM_NANO:
-            dugum = self.nano
-        else:
-            dugum = self.uno
+        dugum = self.uno
         if dugum is None:
             raise BaglantiYok(f"Dugum {dugum_harfi} icin port yok (kart bulunamadi)")
         return dugum.komut_gonder(cmd, zaman_asimi=self._zaman_asimi,
@@ -308,7 +276,7 @@ class Ev:
             raise BilinmeyenOda(f"Bilinmeyen oda: {oda!r}. Bilinen odalar: {', '.join(ODALAR)}")
 
     # =========================================================================
-    # Cihaz komutları — NANO (Düğüm B)
+    # Cihaz komutları — şerit LED (ışık ve ruh hâli rengi, UNO'ya bağlı)
     # =========================================================================
     # Ortak kalıp: (1) kontrol et, (2) komut kilidini al, (3) karta gönder,
     # (4) BAŞARILI olursa "istenen durum"a yaz. Gönderme hata verirse (4)'e
@@ -316,7 +284,7 @@ class Ev:
 
     def isik_ayarla(self, seviye: int | None = None, acik: bool | None = None,
                     oda: str = "salon") -> None:
-        """Beyaz LED'i (oda ışığını) ayarlar.
+        """Şerit LED'i beyaz ışık olarak ayarlar (oda ışığı).
 
         seviye: 0-100 parlaklık (0 = kapalı). Verilirse 'acik'a bakılmaz.
         acik:   True -> son kullanılan parlaklık (ilk seferde 100), False -> kapalı.
@@ -331,7 +299,7 @@ class Ev:
             raise GecersizArguman("isik_ayarla: 'seviye' veya 'acik' verilmeli")
 
         with self._komut_kilidi:
-            self._gonder(protokol.DUGUM_NANO, "light", **alanlar)
+            self._gonder(protokol.DUGUM_UNO, "light", **alanlar)
             # Kartın kuralının aynısıyla, ışığın şimdi kaç olduğunu hesapla.
             if seviye is not None:
                 yeni_seviye = seviye
@@ -342,57 +310,24 @@ class Ev:
             if yeni_seviye > 0:
                 self._isik_son_seviye = yeni_seviye
             with self._kilit:
-                self._istenen_nano["light"] = yeni_seviye
+                self._istenen_uno["serit"] = ("light", yeni_seviye)
 
     def rgb_ayarla(self, r: int, g: int, b: int) -> None:
-        """Ruh hâli RGB LED'inin rengini ayarlar (her kanal 0-255)."""
+        """Şerit LED'in ruh hâli rengini ayarlar (her kanal 0-255)."""
         with self._komut_kilidi:
-            self._gonder(protokol.DUGUM_NANO, "rgb", r=r, g=g, b=b)
+            self._gonder(protokol.DUGUM_UNO, "rgb", r=r, g=g, b=b)
             with self._kilit:
-                self._istenen_nano["rgb"] = (r, g, b)
-
-    def fan_ayarla(self, hiz: int) -> None:
-        """Fan hızı: 0-100 (0 = dur)."""
-        with self._komut_kilidi:
-            self._gonder(protokol.DUGUM_NANO, "fan", speed=hiz)
-            with self._kilit:
-                self._istenen_nano["fan"] = hiz
-
-    def perde_ayarla(self, konum: int) -> None:
-        """Perdeyi hedef konuma götürür: 0 = kapalı, 100 = açık.
-
-        Hareket arka planda sürer; komut hemen döner. Varınca "curtain_done"
-        olayı gelir (olay_dinle ile yakalanır). Perde konumu geri yüklenmez
-        (_geri_yukle'deki açıklamaya bak), bu yüzden istenen duruma yazılmıyor.
-        """
-        with self._komut_kilidi:
-            self._gonder(protokol.DUGUM_NANO, "curtain", pos=konum)
-
-    def perde_sifirla(self) -> None:
-        """Kalibrasyon: perdeyi ELLE tamamen kapattıktan sonra çağır; kart
-        motoru oynatmadan 'şu anki konum 0' kabul eder."""
-        with self._komut_kilidi:
-            self._gonder(protokol.DUGUM_NANO, "curtain_zero")
-
-    def role_ayarla(self, acik: bool) -> None:
-        """Röleyi açar (True) / kapatır (False)."""
-        with self._komut_kilidi:
-            self._gonder(protokol.DUGUM_NANO, "relay", on=acik)
-            with self._kilit:
-                self._istenen_nano["relay"] = acik
+                self._istenen_uno["serit"] = ("rgb", (r, g, b))
 
     def hepsini_kapat(self) -> None:
-        """Işık, RGB, fan ve röleyi kapatır. Perdeye dokunmaz."""
+        """Şerit LED'i (ışık ve RGB) kapatır."""
         with self._komut_kilidi:
-            self._gonder(protokol.DUGUM_NANO, "all_off")
+            self._gonder(protokol.DUGUM_UNO, "all_off")
             with self._kilit:
-                self._istenen_nano["light"] = 0
-                self._istenen_nano["rgb"] = (0, 0, 0)
-                self._istenen_nano["fan"] = 0
-                self._istenen_nano["relay"] = False
+                self._istenen_uno["serit"] = ("light", 0)
 
     # =========================================================================
-    # Cihaz komutları — UNO (Düğüm A)
+    # Cihaz komutları — UNO: güvenlik, alarm, LCD
     # =========================================================================
     def guvenlik_modu(self, acik: bool) -> None:
         """Güvenlik modunu açar/kapatır. Açıkken hareket/kapı 'intrusion' olayı üretir."""
@@ -412,11 +347,6 @@ class Ev:
         with self._komut_kilidi:
             self._gonder(protokol.DUGUM_UNO, "silence")
 
-    def kilit(self, acik: bool) -> None:
-        """Servo kilit göstergesi: True = açık, False = kilitli."""
-        with self._komut_kilidi:
-            self._gonder(protokol.DUGUM_UNO, "lock", open=acik)
-
     def lcd_yaz(self, satir1: str, satir2: str = "", sure: int = 10) -> None:
         """LCD'de 'sure' saniye (1-60) geçici mesaj gösterir.
 
@@ -430,9 +360,9 @@ class Ev:
         with self._komut_kilidi:
             self._gonder(protokol.DUGUM_UNO, "lcd", l1=l1, l2=l2, sec=sure)
 
-    def esik_ayarla(self, gaz: int | None = None, su: int | None = None,
-                    yangin_sicaklik: int | None = None, yaklasma_cm: int | None = None,
-                    alkis: int | None = None) -> None:
+    def esik_ayarla(self, gaz: int | None = None,
+                    yangin_sicaklik: int | None = None,
+                    yakin_cm: int | None = None) -> None:
         """UNO'nun alarm/olay eşiklerini çalışırken değiştirir (kalibrasyon).
 
         Verilmeyen (None kalan) eşikler değişmez. Kart yeniden başlarsa Ev bu
@@ -441,14 +371,10 @@ class Ev:
         alanlar = {}
         if gaz is not None:
             alanlar["gas"] = gaz
-        if su is not None:
-            alanlar["water"] = su
         if yangin_sicaklik is not None:
             alanlar["fire_temp"] = yangin_sicaklik
-        if yaklasma_cm is not None:
-            alanlar["approach_cm"] = yaklasma_cm
-        if alkis is not None:
-            alanlar["clap"] = alkis
+        if yakin_cm is not None:
+            alanlar["near_cm"] = yakin_cm
         if not alanlar:
             raise GecersizArguman("esik_ayarla: en az bir esik verilmeli")
         with self._komut_kilidi:
@@ -460,24 +386,24 @@ class Ev:
     # Durum
     # =========================================================================
     def durum(self, tazele: bool = False) -> dict:
-        """İki kartın birleşik son durumu.
+        """Kartın son durumu.
 
-        tazele=True ise önce iki karta da "status" sorulur (biraz yavaş);
+        tazele=True ise önce karta "status" sorulur (biraz yavaş);
         False ise önbellekteki son bilgi döner (anında). UNO zaten 2 sn'de
         bir kendiliğinden durum gönderir.
 
         Dönen sözlük örneği:
             {
-              "nano": {"bagli": True, "port": "COM5", "fw": "1.0.0",
-                       "son_guncelleme": 1760000000.5,
-                       "durum": {"light": 80, "rgb": [255,0,0], ...}},
-              "uno":  {"bagli": True, ..., "durum": {"temp": 24.0, "alarms": [], ...}},
+              "uno": {"bagli": True, "port": "COM7", "fw": "1.0.0",
+                      "son_guncelleme": 1760000000.5,
+                      "durum": {"temp": 24.0, "alarms": [], "lamp": 80,
+                                "rgb": [255, 255, 255], "light": 64, ...}},
             }
-        İki kartın durumu ayrı anahtarlarda tutulur; çünkü ikisinde de "light"
-        alanı var ama anlamları farklı (NANO: lamba parlaklığı, UNO: ortam ışığı).
+        "light" ortam ışığıdır (LDR sensörü); şerit LED'in beyaz seviyesi "lamp",
+        rengi "rgb" alanındadır.
         """
         sonuc = {}
-        for anahtar, dugum in (("nano", self.nano), ("uno", self.uno)):
+        for anahtar, dugum in (("uno", self.uno),):
             if dugum is None:
                 sonuc[anahtar] = {"bagli": False, "port": None, "fw": None,
                                   "son_guncelleme": None, "durum": None}
@@ -514,8 +440,8 @@ class Ev:
           * Kart olayları: kartın gönderdiği event + "dugum" alanı, örn.
               {"type": "event", "name": "motion", "on": True, "dugum": "A"}
           * Köprü olayları ("type": "kopru"):
-              {"type": "kopru", "name": "baglanti", "dugum": "B", "bagli": False}
-              {"type": "kopru", "name": "yeniden_basladi", "dugum": "B"}
+              {"type": "kopru", "name": "baglanti", "dugum": "A", "bagli": False}
+              {"type": "kopru", "name": "yeniden_basladi", "dugum": "A"}
 
         Geri çağırma, OLAY DAĞITICI thread'inde çalışır. İçinden ev.isik_ayarla()
         gibi komutlar güvenle çağrılabilir. Ama uzun sürecek işler (ör. yapay
@@ -560,19 +486,9 @@ class Ev:
                 log.exception("Olay islenirken hata (%s, %s)", tur, mesaj)
 
     def _haberi_isle(self, dugum: Dugum, tur: str, mesaj: dict) -> None:
-        if dugum is self.nano:
-            harf = protokol.DUGUM_NANO
-        else:
-            harf = protokol.DUGUM_UNO
+        harf = protokol.DUGUM_UNO
 
         if tur == "olay":
-            # NANO'nun "alarmı sustur" butonu -> UNO'ya silence.
-            # (NANO olaylara kendisi tepki vermez; kararı laptop verir.)
-            # Bu yol komutlar.py'deki "onay" kontrolünden geçmez: butona evdeki
-            # bir insan fiziksel olarak bastı, onay zaten odur.
-            if harf == protokol.DUGUM_NANO and mesaj.get("name") == "button" \
-                    and mesaj.get("which") == "silence":
-                self._sustur_butonu_basildi()
             olay = dict(mesaj)
             olay["dugum"] = harf
             self._dinleyicilere_ilet(olay)
@@ -582,13 +498,6 @@ class Ev:
         elif tur == "baglanti":
             self._dinleyicilere_ilet({"type": "kopru", "name": "baglanti",
                                       "dugum": harf, "bagli": mesaj["bagli"]})
-
-    def _sustur_butonu_basildi(self) -> None:
-        log.info("NANO 'sustur' butonuna basildi -> UNO'ya silence gonderiliyor")
-        try:
-            self.alarm_sustur()
-        except AkilliEvHatasi as hata:
-            log.error("Sustur butonu: UNO'ya silence gonderilemedi: %s", hata)
 
     def _dinleyicilere_ilet(self, olay: dict) -> None:
         with self._kilit:
@@ -611,8 +520,8 @@ class Ev:
 
         SIRA ÖNEMLİ:
           1) Önce kartın açılış işlerinin bitmesini bekle (UNO ~1,2 sn). Bunu
-             komut kilidini almadan yapıyoruz ki bu sırada diğer kartın
-             (NANO'nun) komutları boşuna beklemesin.
+             komut kilidini almadan yapıyoruz ki bu sırada diğer
+             komutlar boşuna beklemesin.
           2) Komut kilidini al.
           3) "İstenen durum"un kopyasını kilidin İÇİNDE al. Neden? Kullanıcının
              bir komutu tam o sırada yoldaysa (kilit onda), kopyayı kilitten
@@ -622,46 +531,30 @@ class Ev:
           4) Komutları gönder.
         """
         dugum.acilis_bitene_kadar_bekle()
-        if dugum is self.nano:
-            with self._komut_kilidi:
-                with self._kilit:
-                    istenen = dict(self._istenen_nano)
-                log.info("NANO yeniden basladi; ayarlar geri yukleniyor: %s", istenen)
-                if "light" in istenen:
-                    self._geri_yukleme_komutu(protokol.DUGUM_NANO, "light", level=istenen["light"])
-                    if istenen["light"] == 0:
+        with self._komut_kilidi:
+            with self._kilit:
+                armed = self._istenen_uno.get("armed")
+                config = dict(self._istenen_uno["config"])
+                serit = self._istenen_uno.get("serit")
+            log.info("UNO yeniden basladi; ayarlar geri yukleniyor: armed=%s config=%s serit=%s",
+                     armed, config, serit)
+            if serit is not None:
+                tur, deger = serit
+                if tur == "light":
+                    self._geri_yukleme_komutu(protokol.DUGUM_UNO, "light", level=deger)
+                    if deger == 0:
                         # Kart "son sıfır olmayan parlaklığı" unuttu (açılışta 100).
                         # Laptoptaki kopyayı da ona uyduruyoruz.
                         self._isik_son_seviye = 100
-                if "rgb" in istenen:
-                    r, g, b = istenen["rgb"]
-                    self._geri_yukleme_komutu(protokol.DUGUM_NANO, "rgb", r=r, g=g, b=b)
-                if "fan" in istenen:
-                    self._geri_yukleme_komutu(protokol.DUGUM_NANO, "fan", speed=istenen["fan"])
-                if "relay" in istenen:
-                    self._geri_yukleme_komutu(protokol.DUGUM_NANO, "relay", on=istenen["relay"])
-            # PERDE NEDEN GERİ YÜKLENMİYOR?
-            # Kart açılınca perdenin nerede olduğunu BİLEMEZ ve konumu 0 (kapalı)
-            # kabul eder. Perde aslında %70'te olabilir. Biz "perdeyi %70'e götür"
-            # desek kart 0'dan 70'e kadar AÇMAYA çalışır: perde zaten açık olduğu
-            # için motor uca dayanır, mekanizma zorlanır, kayış atlayabilir.
-            # Doğrusu: kullanıcı perdeyi elle kapatıp perde_sifirla() çağırsın.
-            log.warning("Perde konumu GERI YUKLENMEDI: kart konumu bilmiyor (0 kabul etti). "
-                        "Gerekirse perdeyi elle kapatip perde_sifirla() cagir.")
-        elif dugum is self.uno:
-            with self._komut_kilidi:
-                with self._kilit:
-                    armed = self._istenen_uno.get("armed")
-                    config = dict(self._istenen_uno["config"])
-                log.info("UNO yeniden basladi; ayarlar geri yukleniyor: armed=%s config=%s",
-                         armed, config)
-                if armed is not None:
-                    self._geri_yukleme_komutu(protokol.DUGUM_UNO, "arm", on=armed)
-                if config:
-                    self._geri_yukleme_komutu(protokol.DUGUM_UNO, "config", **config)
-            # Siren, kilit ve LCD mesajı bilerek geri yüklenmez: kilit açılışta
-            # güvenli tarafta (kapalı) kalsın; siren/LCD anlık kararlardır, gerekirse
-            # senaryo motoru "yeniden_basladi" olayını görüp yeniden karar verir.
+                else:
+                    r, g, b = deger
+                    self._geri_yukleme_komutu(protokol.DUGUM_UNO, "rgb", r=r, g=g, b=b)
+            if armed is not None:
+                self._geri_yukleme_komutu(protokol.DUGUM_UNO, "arm", on=armed)
+            if config:
+                self._geri_yukleme_komutu(protokol.DUGUM_UNO, "config", **config)
+        # Siren ve LCD mesajı bilerek geri yüklenmez: anlık kararlardır, gerekirse
+        # senaryo motoru "yeniden_basladi" olayını görüp yeniden karar verir.
 
     def _geri_yukleme_komutu(self, dugum_harfi: str, cmd: str, **alanlar) -> None:
         """Geri yükleme komutunu gönderir; hata olursa loglar ama durmaz

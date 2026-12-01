@@ -62,7 +62,7 @@ elf = '.pio/build/uno_wokwi/firmware.elf'
 #      Köprü portu serial.Serial(...) ile açıyor; bu sınıf yalnızca "COM5"
 #      gibi gerçek port adlarını tanır, "rfc2217://..." adreslerini tanımaz.
 #      Köprüye bu desteği eklemek bir alıştırmadır: REHBER.md, Alıştırma 7.
-# NANO'nun wokwi.toml dosyasında 4000 kullanılıyor ki ikisi çakışmasın.
+# (Tek kart olduğu için başka bir simülasyonla port çakışması yok.)
 # İstemezsen satırın başına # koyup kapatabilirsin. Ayrıntı: WOKWI.md.
 rfc2217ServerPort = 4001
 

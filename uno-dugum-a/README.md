@@ -38,30 +38,31 @@ Projede bir "beyin" (laptop) ve iki "el-göz" (Arduino kartları) var:
           [ LAPTOP = BEYİN (Python) ]
           yapay zekâ, ses, senaryo motoru, mobil API
           kopru/  -> Arduino'larla konuşan Python paketi
-                 |                         |
-          USB (seri port)            USB (seri port)
-          satır satır JSON           satır satır JSON
-                 |                         |
-   [ DÜĞÜM A: Arduino UNO ]      [ DÜĞÜM B: Arduino NANO ]
-   SENSÖRLER + yerel alarm       AKTÜATÖRLER (ışık, RGB,
-   (BU KLASÖR)                   fan, perde, röle)
+                 |
+          USB (seri port)
+          satır satır JSON
+                 |
+   [ DÜĞÜM A: Arduino UNO ]
+   SENSÖRLER + yerel alarm
+   + şerit LED (ışık, RGB)
+   (BU KLASÖR)
 ```
 
-Wi-Fi veya MQTT yok; iki kart da laptopa **USB kablosuyla** bağlı. Konuşma kuralları proje kökündeki **[`PROTOKOL.md`](../PROTOKOL.md)** dosyasında yazar (bu "sözleşme"dir; firmware, Python köprüsü ve simülatör ona uyar).
+Wi-Fi veya MQTT yok; UNO laptopa **USB kablosuyla** bağlı. Konuşma kuralları proje kökündeki **[`PROTOKOL.md`](../PROTOKOL.md)** dosyasında yazar (bu "sözleşme"dir; firmware, Python köprüsü ve simülatör ona uyar).
 
 ### Bu firmware NE yapar?
 
-- **Sensörleri okur:** sıcaklık-nem (DHT11), hareket (PIR), kapı (düğme), mesafe (HC-SR04), gaz (MQ-2), su seviyesi, ışık (LDR), ses, RFID kart.
-- **Olayları laptopa bildirir:** "kapı açıldı", "hareket var", "kapıya biri yaklaştı", "alkış", "kart okutuldu", "gaz alarmı başladı"...
+- **Sensörleri okur:** sıcaklık (DHT11), mesafe (HC-SR04), hareket (PIR), kapı (düğme), gaz (MQ-5), ışık (LDR), RFID kart.
+- **Olayları laptopa bildirir:** "kapı açıldı", "hareket var", "kart okutuldu", "gaz alarmı başladı"...
 - **Her 2 saniyede bir** bütün durumu tek satırda (`state`) gönderir.
-- **Laptoptan gelen komutları uygular:** güvenlik modu, siren, susturma, servo kilit, LCD mesajı, eşik ayarı.
-- **Yangın / gaz kaçağı / su baskınında laptop OLMASA BİLE buzzer'ı öttürür** ve LCD'de uyarı gösterir (güvenlik için; bkz. [Bölüm 12](#12-yerel-acil-durum-alarmı-laptop-olmadan)).
+- **Laptoptan gelen komutları uygular:** güvenlik modu, siren, susturma, **şerit LED (ışık ve renk)**, LCD mesajı, eşik ayarı.
+- **Yangın / gaz kaçağında laptop OLMASA BİLE buzzer'ı öttürür** ve LCD'de uyarı gösterir (güvenlik için; bkz. [Bölüm 12](#12-yerel-acil-durum-alarmı-laptop-olmadan)).
 
 ### Bu firmware NE YAPMAZ? (iş bölümü — önemli)
 
-**RFID kartının doğru olup olmadığını kontrol etmek, sesli şifre, "eve biri geldi → şifre iste", "izinsiz giriş → siren çal" gibi alarm/güvenlik senaryoları Modül 5'in (Güvenlik) işidir ve laptopta çalışır.** Bu firmware yalnızca **donanım sürücülerini** (sensörü okumak, servoyu döndürmek, buzzer'ı öttürmek) ve **olayları** (`rfid`, `approach`, `intrusion`...) sağlar. Örneğin:
+**RFID kartının doğru olup olmadığını kontrol etmek, sesli şifre, "eve biri geldi → şifre iste", "izinsiz giriş → siren çal" gibi alarm/güvenlik senaryoları Modül 5'in (Güvenlik) işidir ve laptopta çalışır.** Bu firmware yalnızca **donanım sürücülerini** (sensörü okumak, şeridi yakmak, buzzer'ı öttürmek) ve **olayları** (`rfid`, `approach`, `intrusion`...) sağlar. Örneğin:
 
-- Kart okutulunca kart yalnızca `{"type":"event","name":"rfid","uid":"DEADBEEF"}` gönderir. "Bu kart ev halkından mı?" kararını Modül 5 verir; kapıyı açmak isterse `{"cmd":"lock","open":true}` yollar.
+- Kart okutulunca kart yalnızca `{"type":"event","name":"rfid","uid":"DEADBEEF"}` gönderir. "Bu kart ev halkından mı?" kararını Modül 5 verir; kapıyı açma işini (kilit donanımı bu projede yok) kendi tarafında halleder.
 - Güvenlik modu açıkken kapı açılırsa kart `intrusion` olayı gönderir ama **kendiliğinden siren çalmaz**. Sireni çalmak için laptop `{"cmd":"siren","on":true}` gönderir.
 - Kartın kendi başına karar verdiği TEK şey, hayati tehlike olan **yangın / gaz / su** alarmıdır.
 
@@ -77,7 +78,6 @@ akilli-ev-iot/
 ├── WOKWI.md           <- Kartsız, bilgisayarda simülasyon kılavuzu
 ├── DONANIM.md         <- Donanım kurulumu: malzemeler, güvenlik, adım adım kablolama
 ├── kopru/             <- Laptop tarafı: Arduino'larla konuşan Python paketi
-├── nano-dugum-b/      <- Düğüm B: Arduino NANO (aktüatörler)
 └── uno-dugum-a/       <- Düğüm A: Arduino UNO (BU KLASÖR)
 ```
 
@@ -104,25 +104,23 @@ uno-dugum-a/
 │   ├── main.cpp              setup() ve loop(): her şeyin başladığı yer
 │   ├── json_yazici.h/.cpp    Seri porta JSON mesajını parça parça yazan yardımcılar
 │   ├── seri_protokol.h/.cpp  Komutları okuma/çalıştırma, ack, state, hello
-│   ├── sensorler.h/.cpp      Sensör okuma, olaylar (motion, door, approach, clap, intrusion)
-│   ├── alarm.h/.cpp          Yangın/gaz/su kuralları, buzzer ritimleri, siren, susturma
+│   ├── sensorler.h/.cpp      Sensör okuma, olaylar (motion, door, intrusion)
+│   ├── alarm.h/.cpp          Yangın/gaz kuralları, buzzer ritimleri, siren, susturma
 │   ├── ekran.h/.cpp          16x2 LCD: durum ekranı, alarm ekranı, geçici mesaj
-│   ├── kilit_rfid.h/.cpp     Servo kilit göstergesi ve RFID okuyucu
+│   ├── serit.h/.cpp          WS2812B şerit LED: beyaz ışık seviyesi ve RGB renk
+│   ├── rfid.h/.cpp           RFID okuyucu (RC522)
 │   │
 │   └── testler/              PARÇA TESTLERİ (ana programa dahil DEĞİL)
 │       ├── test_blink.cpp        kart ve yükleme çalışıyor mu (kablo yok)
-│       ├── test_dht.cpp          sıcaklık-nem
+│       ├── test_dht.cpp          sıcaklık
 │       ├── test_pir.cpp          hareket
-│       ├── test_mesafe.cpp       HC-SR04
 │       ├── test_buzzer.cpp       buzzer ve alarm ritimleri
 │       ├── test_kapi.cpp         kapı düğmesi, INPUT_PULLUP, debounce
-│       ├── test_mq2.cpp          gaz: ısınma + kalibrasyon
-│       ├── test_su.cpp           su: kalibrasyon
+│       ├── test_mq5.cpp          gaz: ısınma + kalibrasyon
 │       ├── test_ldr.cpp          ışık: kalibrasyon
-│       ├── test_ses.cpp          ses/alkış: kalibrasyon
 │       ├── test_i2c_tarayici.cpp LCD'nin I2C adresini bulur
 │       ├── test_lcd.cpp          LCD
-│       ├── test_servo.cpp        servo
+│       ├── test_serit.cpp        şerit LED (kırmızı/yeşil/mavi/beyaz döngüsü)
 │       └── test_rfid.cpp         RFID, kart numaralarını yazdırır
 │
 └── .pio/                     PlatformIO'nun KENDİ oluşturduğu klasör (derleme çıktıları,
@@ -163,7 +161,7 @@ Dosyaların her birinin en başında "bu dosya ne yapar, hangi kavramları öğr
 | 5 | `src/sensorler.h/.cpp` | Sensör okuma ve olaylar | `struct`, `extern`, **`millis()` ile engellemeyen kod**, `pinMode/digitalRead/analogRead`, `INPUT_PULLUP`, **debounce**, `pulseIn`, tepe değer takibi |
 | 6 | `src/alarm.h/.cpp` | Acil durum kuralları | **durum makinesi** (alarmın KAPALI / AÇIK / BİTİŞ SAYIYOR hâlleri), histerezisin uygulanması (tanımı `config.h`'de), buzzer ritmi |
 | 7 | `src/ekran.h/.cpp` | LCD | I2C, C metinleri (`char[]`, `'\0'`), `snprintf`, `dtostrf` |
-| 8 | `src/kilit_rfid.h/.cpp` | Servo ve RFID | PWM, servo darbesi, `attach/detach`, SPI, onaltılık (hex) sayılar |
+| 8 | `src/serit.h/.cpp`, `src/rfid.h/.cpp` | Şerit LED ve RFID | NeoPixel (tek tel protokol), renk kanalları, SPI, onaltılık (hex) sayılar |
 | 9 | `src/testler/*.cpp` | Parça testleri | her biri tek başına okunabilir, kısa programlar |
 
 ---
@@ -216,18 +214,15 @@ cd C:\Users\reybe\Desktop\akilli-ev-iot\uno-dugum-a
 | `uno` | **Ana firmware** (gerçek kart için) | Hepsi (takılmayanların bayrağını 0 yap, [Bölüm 8](#8-özellik-bayrakları-henüz-takılmayan-parçalar)) |
 | `uno_wokwi` | Ana firmware, Wokwi simülatörü için: `DHT22`, RFID kapalı, `LDR_TERS=1` | Yok (bkz. `../WOKWI.md`) |
 | `test_blink` | Karttaki LED yanıp söner, "LED YANDI/SONDU" yazar | Sadece kart |
-| `test_dht` | Sıcaklık/nem yazar | DHT11 → D2 |
-| `test_pir` | 60 sn ısınma sayar, sonra "HAREKET VAR/BITTI" | PIR → D3 |
-| `test_mesafe` | "Mesafe: 42 cm" | HC-SR04 → D4, D5 |
-| `test_buzzer` | Siren, hızlı ve yavaş alarm ritimlerini sırayla çalar | Buzzer → D6 |
+| `test_dht` | Sıcaklığı yazar | DHT11 → D2 |
+| `test_pir` | 60 sn ısınma sayar, sonra "HAREKET VAR/BITTI" | PIR → A1 |
+| `test_buzzer` | Siren ve hızlı alarm ritmini sırayla çalar | Buzzer → D4 |
 | `test_kapi` | "KAPI ACIK/KAPALI" + zıplama sayacı | Düğme → D7 |
-| `test_mq2` | 10 sn'lik ortalama/en düşük/en yüksek gaz değeri | MQ-2 → A0 |
-| `test_su` | Su ham değeri ve eşik üstü mü | Su sensörü → A1 |
+| `test_mq5` | 10 sn'lik ortalama/en düşük/en yüksek gaz değeri | MQ-5 → A0 |
 | `test_ldr` | LDR ham değeri, 0-100 ışık ve çubuk grafik | LDR + 10K → A2 |
-| `test_ses` | 250 ms'lik tepe değerleri, "ALKIS!" | Ses sensörü → A3 |
 | `test_i2c_tarayici` | I2C'deki cihazların adreslerini listeler | LCD → A4, A5 |
 | `test_lcd` | LCD'ye "Merhaba!" ve sayaç yazar | LCD → A4, A5 |
-| `test_servo` | Servoyu 0° ↔ 90° götürür getirir | Servo → D8 + **harici 5V** |
+| `test_serit` | Şeridi kırmızı/yeşil/mavi/beyaz/kapalı döngüsüyle yakar | Şerit DIN → D8 (470 Ω), **harici 5V** + 1000 µF |
 | `test_rfid` | Okuyucu sürümünü ve okutulan kartların UID'sini yazar | RC522 → D9-D13 + **3.3V** |
 
 Bütün env'ler `[uno_ortak]` bölümünden türer (`extends = uno_ortak`): kart, hız ve seri monitör ayarları tek yerdedir. Kütüphane sürümleri `[kutuphaneler]` bölümünde sabitlenmiştir; her env yalnızca ihtiyaç duyduğunu alır.
@@ -238,11 +233,11 @@ Bütün env'ler `[uno_ortak]` bölümünden türer (`extends = uno_ortak`): kart
 
 ### Önce güvenlik
 
-- **Prototipte 220V KULLANILMAZ.** Röle bile olsa şebeke elektriğine bağlama.
+- **Prototipte 220V KULLANILMAZ.**
 - Kablo takıp çıkarırken **USB'yi ve harici güç kaynağını çıkar.**
 - **RC522 RFID 3.3V ile beslenir.** 5V'a bağlarsan bozulur.
-- **Servo harici 5V güç kaynağından beslenir** (USB'nin akımı yetmez; kart resetlenir). Harici kaynağın GND'si ile Arduino'nun GND'si **birleştirilir (ortak GND)**, yoksa servo sinyali anlamaz.
-- **MQ-2 gerçek bir gaz güvenlik cihazı değildir.** Prototip/eğitim amaçlıdır.
+- **Şerit LED harici 5V güç kaynağından beslenir** (USB'nin akımı yetmez; kart resetlenir). Harici kaynağın GND'si ile Arduino'nun GND'si **birleştirilir (ortak GND)**, yoksa şerit veriyi anlamaz. D8 ile DIN arasına 330–470 Ω direnç, besleme uçlarına 1000 µF kondansatör koy.
+- **MQ-5 gerçek bir gaz güvenlik cihazı değildir.** Prototip/eğitim amaçlıdır.
 - Bir sensörü VCC/GND ters takmak onu ısıtıp bozabilir. Takmadan önce iki kez bak.
 
 ### Pin planı (takım raporu — değiştirme)
@@ -250,35 +245,33 @@ Bütün env'ler `[uno_ortak]` bölümünden türer (`extends = uno_ortak`): kart
 | Parça | UNO pini | Not |
 |---|---|---|
 | DHT11 (DATA) | D2 | Modül değilse DATA–5V arasına 10K |
-| HC-SR501 PIR (OUT) | D3 | |
-| HC-SR04 Trig / Echo | D4 / D5 | |
-| Aktif buzzer (+) | D6 | |
+| HC-SR04 Trig | D3 | 5V |
+| Buzzer (+) | D4 | `tone()` ile çalınır |
+| HC-SR04 Echo | D5 | |
+| Sustur butonu | D6 | diğer ucu GND (INPUT_PULLUP) |
 | Kapı/pencere düğmesi | D7 | diğer ucu GND; direnç gerekmez (INPUT_PULLUP) |
-| SG90 servo (sinyal) | D8 | **harici 5V**, ortak GND |
+| WS2812B şerit LED (DIN) | D8 | 330–470 Ω üzerinden; şerit **harici 5V**, ortak GND |
 | RC522 RST / SDA(SS) | D9 / D10 | **3.3V** |
 | RC522 MOSI / MISO / SCK | D11 / D12 / D13 | SPI, sabit pinler |
-| MQ-2 (AO) | A0 | ısınma ister |
-| Su seviyesi (S) | A1 | |
+| MQ-5 (AO) | A0 | ısınma ister |
 | LDR + 10K gerilim bölücü | A2 | 5V–LDR–A2–10K–GND |
-| Ses sensörü (AO) | A3 | |
 | 16x2 LCD I2C SDA / SCL | A4 / A5 | adres genelde 0x27 veya 0x3F |
 | — | D0 / D1 | **USB seri için ayrılmış, BOŞ bırak** |
 
-UNO'da bu planla boş pin kalmıyor. Servo kütüphanesi Timer1'i kullandığı için D9/D10'da `analogWrite` (PWM) çalışmaz; orada zaten PWM kullanmıyoruz.
+**Boş pinler: D4, D5, A1, A3** (ileride eklenecek parçalar için ayrıldı; şimdilik hiçbir şey takma). 5 mm RGB LED, butonlar, dokunmatik sensör ve potansiyometre yok; şerit LED hem ışığı hem rengi verir. NeoPixel kütüphanesi veriyi gönderirken ~1 ms boyunca kesmeleri kapatır (şerit yalnızca değer değişince güncellenir; bu yüzden seri haberleşmeyi etkilemez).
 
 ### Önerilen sıra
 
 Her adımda: parçayı tak → testini yükle → Serial Monitor'da beklenen yazıyı gör → bir sonrakine geç. Her test dosyasının başında bağlantı şeması ve "ne görmelisin" yazar.
 
 1. `test_blink` — kablo yok. Kart, kablo, sürücü, yükleme çalışıyor mu?
-2. `test_buzzer` — ses var mı, ritimler doğru mu? Ters çalışıyorsa `BUZZER_OTEN_SEVIYE` → `LOW`.
+2. `test_buzzer` — ses var mı, ritimler doğru mu? Ses hiç yoksa kablo ve +/− yönüne bak.
 3. `test_kapi` — düğme.
 4. `test_pir` — 1 dk ısınmayı bekle.
 5. `test_dht`
-6. `test_mesafe`
-7. `test_ldr`, `test_su`, `test_ses`, `test_mq2` — bu dördünde **kalibrasyon değerlerini not et** ([Bölüm 9](#9-kalibrasyon)).
+7. `test_ldr`, `test_mq5` — bu ikisinde **kalibrasyon değerlerini not et** ([Bölüm 9](#9-kalibrasyon)).
 8. `test_i2c_tarayici` → adresi `config.h`'deki `LCD_ADRES`'e yaz → `test_lcd`.
-9. `test_servo` (harici 5V!)
+9. `test_serit` (harici 5V!)
 10. `test_rfid` (3.3V!) — ev halkının kart UID'lerini not et (Modül 5'e vereceksin).
 11. Ana program: `uno`.
 
@@ -286,7 +279,7 @@ Her adımda: parçayı tak → testini yükle → Serial Monitor'da beklenen yaz
 
 ## 8. Özellik bayrakları: henüz takılmayan parçalar
 
-Bir parçayı henüz takmadıysan **bayrağını 0 yap**. Neden? Boşta kalan analog pin "havada" kalır ve rastgele değer okur; örneğin MQ-2 takılı değilken A0 bir an 500 okursa program bunu **gaz kaçağı sanıp sahte alarm** verir. Boşta kalan PIR pini de sahte hareket üretir.
+Bir parçayı henüz takmadıysan **bayrağını 0 yap**. Neden? Boşta kalan analog pin "havada" kalır ve rastgele değer okur; örneğin MQ-5 takılı değilken A0 bir an 500 okursa program bunu **gaz kaçağı sanıp sahte alarm** verir. Boşta kalan PIR pini de sahte hareket üretir.
 
 Bayraklar (`include/config.h`, hepsi varsayılan `1`):
 
@@ -294,12 +287,9 @@ Bayraklar (`include/config.h`, hepsi varsayılan `1`):
 |---|---|
 | `OZELLIK_LCD` | LCD kullanılmaz; `lcd` komutu `disabled` döner |
 | `OZELLIK_RFID` | RFID yoklanmaz, `rfid` olayı gelmez |
-| `OZELLIK_SERVO` | `lock` komutu `disabled` döner; `lock_open` null |
-| `OZELLIK_MQ2` | `gas` null; **gaz ve yangın alarmı kapanır** |
-| `OZELLIK_SU` | `water` null; su baskını alarmı kapanır |
-| `OZELLIK_SES` | `sound` null; `clap` olayı gelmez |
+| `OZELLIK_SERIT` | Şerit sürülmez; `light` ve `rgb` komutları `disabled` döner (`all_off` sessizce ack döner) |
+| `OZELLIK_MQ5` | `gas` null; **gaz ve yangın alarmı kapanır** |
 | `OZELLIK_LDR` | `light` null |
-| `OZELLIK_MESAFE` | `dist_cm` null; `approach` olayı gelmez |
 | `OZELLIK_PIR` | `motion` null; hareket ve hareketten `intrusion` gelmez |
 
 İki yolu var:
@@ -310,7 +300,7 @@ Bayraklar (`include/config.h`, hepsi varsayılan `1`):
    build_flags =
        -D SERIAL_RX_BUFFER_SIZE=256
        -D OZELLIK_RFID=0
-       -D OZELLIK_SU=0
+       -D OZELLIK_MQ5=0
    ```
 
 ---
@@ -321,22 +311,18 @@ Her sensör biraz farklıdır; eşikleri **kendi sensörüne göre** seçmelisin
 
 | Ayar (`config.h`) | Varsayılan | Nasıl seçilir | Test |
 |---|---|---|---|
-| `GAZ_ESIK` | 400 | Temiz havada 3 dk ısınmış sensörün **ortalaması + 150..250** | `test_mq2` |
-| `SU_ESIK` | 300 | Kuru değer ile ucu suya batmış değerin arası, ıslağa yakın | `test_su` |
-| `ALKIS_ESIK` | 600 | Sessizken tepe değeri ile alkış tepesinin arası, alkışa yakın | `test_ses` |
-| `YAKLASMA_CM` | 30 | Kapının önünde "biri geldi" sayılacak mesafe | `test_mesafe` |
+| `GAZ_ESIK` | 400 | Temiz havada 3 dk ısınmış sensörün **ortalaması + 150..250** | `test_mq5` |
 | `YANGIN_SICAKLIK` | 45 | En fazla **50** (DHT11 0..50 °C ölçer) | `test_dht` |
 | `LDR_TERS` | 0 | Elle kapatınca değer **artıyorsa** 1 yap | `test_ldr` |
 | `KAPI_BASILIYKEN_ACIK` | 1 | Düğme: 1. Reed switch (manyetik kapı sensörü): 0 | `test_kapi` |
-| `BUZZER_OTEN_SEVIYE` | HIGH | "Sessiz olmalı" denen yerde ötüyorsa `LOW` | `test_buzzer` |
 | `LCD_ADRES` | 0x27 | Tarayıcının bulduğu adres | `test_i2c_tarayici` |
 
-**MQ-2 notu:** İçinde ısıtıcı var; açılışta değer yüksek başlar ve 1-3 dakikada oturur (yeni sensör ilk kullanımda birkaç saat çalıştırılınca daha kararlı olur). Ana program bu yüzden açılıştan sonraki **60 sn** gaz/yangın alarmı ve hareket olayı üretmez (`"warming":true`). Denemek için bir çakmağın gazını **yakmadan** 1-2 sn sensöre yaklaştır; **asla ateşle deneme**, sonra odayı havalandır.
+**MQ-5 notu:** İçinde ısıtıcı var; açılışta değer yüksek başlar ve 1-3 dakikada oturur (yeni sensör ilk kullanımda birkaç saat çalıştırılınca daha kararlı olur). Ana program bu yüzden açılıştan sonraki **60 sn** gaz/yangın alarmı ve hareket olayı üretmez (`"warming":true`). Denemek için bir çakmağın gazını **yakmadan** 1-2 sn sensöre yaklaştır; **asla ateşle deneme**, sonra odayı havalandır.
 
 **Çalışırken deneme (kodu yeniden yüklemeden):** Ana program çalışırken eşikleri `config` komutuyla geçici değiştirebilirsin:
 
 ```json
-{"cmd":"config","gas":380,"water":320,"clap":650,"approach_cm":40,"fire_temp":45}
+{"cmd":"config","gas":380,"fire_temp":45,"near_cm":25}
 ```
 
 Bu ayar **kalıcı değildir**; kart yeniden başlayınca `config.h`'deki değerlere döner. Doğru değeri bulunca `config.h`'ye yaz ve yeniden yükle. İpucu: bulduğun değerleri tarih ve ortamla birlikte bir "kalibrasyon defteri"ne yaz (raporda işine yarar).
@@ -349,9 +335,9 @@ Bu ayar **kalıcı değildir**; kart yeniden başlayınca `config.h`'deki değer
 2. Port açılınca kart yeniden başlar. İlk satır `hello`, sonra her 2 saniyede bir `state` gelir:
    ```
    {"type":"hello","node":"A","fw":"1.0.0","proto":1}
-   {"type":"state","node":"A","temp":null,"hum":null,"motion":false,"door_open":false,"dist_cm":null,"gas":312,"water":20,"light":64,"sound":80,"armed":false,"alarms":[],"silenced":false,"siren":false,"lock_open":false,"warming":true}
+   {"type":"state","node":"A","temp":null,"dist_cm":null,"motion":false,"door_open":false,"gas":312,"light":64,"armed":false,"alarms":[],"silenced":false,"siren":false,"lamp":0,"rgb":[0,0,0],"warming":true}
    ```
-   İlk 60 sn `"warming":true` olur. DHT'nin ilk okuması gelene kadar `temp`/`hum` `null`'dır.
+   İlk 60 sn `"warming":true` olur. DHT'nin ilk okuması gelene kadar `temp` `null`'dır.
 3. **Komut yazmak:** Monitörün altına JSON'u yaz, **Enter**'a bas. (`platformio.ini`'deki ayarlar sayesinde Enter'a basınca satır tek seferde ve sonuna `\n` eklenerek gider; yazdığın da ekranda görünür.) Arada `state` satırları akmaya devam eder; bu yazmanı bozmaz.
    - Arduino IDE'nin Serial Monitor'unu kullanacaksan: hız **115200**, satır sonu **"Newline"** seç.
 4. `id` alanı isteğe bağlıdır; elle denerken yazmana gerek yok (cevapta `"id":0` görürsün).
@@ -366,8 +352,10 @@ Bu ayar **kalıcı değildir**; kart yeniden başlayınca `config.h`'deki değer
 | `{"cmd":"arm","on":false}` | ack + state (`"armed":false`) |
 | `{"cmd":"siren","on":true}` | ack + state; buzzer **sürekli** öter |
 | `{"cmd":"silence"}` | ack + state (`"silenced":true`, `"siren":false`); buzzer susar |
-| `{"cmd":"lock","open":true}` | ack + state (`"lock_open":true`); servo 90°'ye gider, 0,7 sn sonra bırakılır |
-| `{"cmd":"lock","open":false}` | ack + state; servo 0°'ye döner |
+| `{"cmd":"light","level":50}` | ack + state (`"lamp":50`); şerit yarım parlaklıkta beyaz yanar |
+| `{"cmd":"light","on":true}` | ack + state; son sıfır olmayan parlaklığa döner (ilk açılışta 100) |
+| `{"cmd":"rgb","r":255,"g":0,"b":0}` | ack + state (`"rgb":[255,0,0]`); şerit kırmızı olur |
+| `{"cmd":"all_off"}` | ack + state; şerit söner |
 | `{"cmd":"lcd","l1":"Merhaba","l2":"Dunya","sec":5}` | yalnızca ack; LCD 5 sn bu yazıyı gösterir |
 | `{"cmd":"config","gas":380}` | yalnızca ack; gaz eşiği 380 oldu |
 
@@ -377,12 +365,12 @@ Bu ayar **kalıcı değildir**; kart yeniden başlayınca `config.h`'deki değer
 |---|---|---|
 | `merhaba` | `{"type":"ack","id":0,"ok":false,"err":"parse"}` | JSON değil |
 | `{"id":7}` | `...,"id":7,"ok":false,"err":"no_cmd"}` | `cmd` yok |
-| `{"cmd":"light","level":50}` | `...,"err":"unknown_cmd"}` | `light` NANO'nun komutu |
+| `{"cmd":"fan","speed":50}` | `...,"err":"unknown_cmd"}` | Böyle bir komut yok (fan donanımı kaldırıldı) |
 | `{"cmd":"arm"}` | `...,"err":"bad_arg"}` | `on` eksik |
 | `{"cmd":"arm","on":1}` | `...,"err":"bad_arg"}` | `on` true/false olmalı, 1 değil |
 | `{"cmd":"config","fire_temp":60}` | `...,"err":"bad_arg"}` | `fire_temp` en fazla 50 |
 | 160 karakterden uzun satır | `...,"id":0,"ok":false,"err":"too_long"}` | Satır sınırı 160 bayt |
-| `{"cmd":"lock","open":true}` (`OZELLIK_SERVO=0` iken) | `...,"err":"disabled"}` | Özellik derlemede kapalı |
+| `{"cmd":"lcd","l1":"a"}` (`OZELLIK_LCD=0` iken) | `...,"err":"disabled"}` | Özellik derlemede kapalı |
 
 ### Alarmı elle deneme (sensörü kandırmadan)
 
@@ -403,7 +391,7 @@ Isınma bittikten sonra (`"warming":false`), eşiği o anki değerin altına çe
 ```
 → değer `400-50 = 350`'nin altındaysa 5 sn sonra `{"type":"event","name":"alarm","kind":"gas","on":false}` gelir ve buzzer susar.
 
-Aynısını su için `{"cmd":"config","water":0}` / `{"cmd":"config","water":300}` ile yapabilirsin (yavaş kesik ritim). Yangını denemek için DHT çalışırken `{"cmd":"config","gas":0,"fire_temp":0}`.
+Yangını denemek için DHT çalışırken `{"cmd":"config","gas":0,"fire_temp":0}`.
 
 ---
 
@@ -415,7 +403,7 @@ Tam liste ve kurallar [`PROTOKOL.md`](../PROTOKOL.md)'de. Özet:
 |---|---|---|
 | `hello` | Açılışta bir kez (en geç 2 sn içinde) | `{"type":"hello","node":"A","fw":"1.0.0","proto":1}` |
 | `ack` | Her komuta tam olarak bir tane | `{"type":"ack","id":17,"ok":true}` |
-| `state` | Her 2 sn'de bir + `status`, `arm`, `siren`, `silence`, `lock` sonrası | yukarıdaki örnek |
+| `state` | Her 2 sn'de bir + `status`, `arm`, `siren`, `silence`, `light`, `rgb`, `all_off` sonrası | yukarıdaki örnek |
 | `event` | Bir şey olunca | aşağıda |
 
 Olaylar:
@@ -423,14 +411,12 @@ Olaylar:
 ```json
 {"type":"event","name":"motion","on":true}           PIR hareket gördü (on:false = bitti)
 {"type":"event","name":"door","open":true}           kapı açıldı / kapandı
-{"type":"event","name":"approach","dist_cm":25}      kapıya biri yaklaştı (2 ardışık ölçüm < eşik)
 {"type":"event","name":"intrusion","src":"motion"}   güvenlik modu açıkken hareket / kapı
 {"type":"event","name":"alarm","kind":"gas","on":true}  acil durum başladı / bitti
 {"type":"event","name":"rfid","uid":"DEADBEEF"}      kart okutuldu (aynı kart 2 sn içinde tekrar gelmez)
-{"type":"event","name":"clap"}                       yüksek ses (alkış), en sık 300 ms'de bir
 ```
 
-Ayrıntılar: `approach` bir kez gönderilir; kişi `approach_cm + 15` cm'nin ötesine gidene kadar tekrar gönderilmez. `sound`, son 2 saniyedeki en yüksek ses değeridir: kart her loop turunda sesi ölçüp en yükseğini saklar, her periyodik `state` gönderildikten sonra bu tepeyi sıfırlar (en son ölçüme çeker). Yani her periyodik `state` tam olarak son 2 saniyeyi, bir komuttan sonra giden `state` ise son periyodik `state`'ten bu yana geçen süreyi kapsar. Derlemede kapatılmış parçaların alanları `null` gider.
+Ayrıntılar: Derlemede kapatılmış parçaların alanları `null` gider.
 
 ---
 
@@ -444,14 +430,13 @@ Ayrıntılar: `approach` bir kez gönderilir; kişi `approach_cm + 15` cm'nin ö
 |---|---|---|
 | `fire` (yangın) | gaz ≥ gaz eşiği **ve** sıcaklık ≥ `fire_temp` (ısınma bitmiş olmalı) | bu koşul 5 sn boyunca sağlanmazsa |
 | `gas` (gaz kaçağı) | gaz ≥ gaz eşiği (ısınma bitmiş olmalı) | gaz < eşik − 50 durumu 5 sn sürerse |
-| `water` (su baskını) | su ≥ su eşiği | su < eşik − 50 durumu 5 sn sürerse |
 
 - **"− 50" (histerezis):** Değer eşiğin etrafında titreşirse alarm saniyede birkaç kez aç-kapa yapmasın diye.
 - **5 sn bitiş:** Anlık düşüşler alarmı bitirmesin diye.
 - **Yangın varken** `state` mesajındaki `alarms` listesinde gaz ayrıca yazılmaz, yalnızca `fire` görünür. (`gas` olayları kendi başlangıç/bitişinde yine gönderilir.)
-- **Buzzer:** Yangın/gaz → 200 ms öt / 200 ms sus. Yalnızca su → 600/600. Acil durum yoksa ve `siren` açıksa sürekli. **Acil durum ritmi sirenden önceliklidir.**
+- **Buzzer:** Yangın/gaz → 200 ms öt / 200 ms sus. Acil durum yoksa ve `siren` açıksa sürekli. **Acil durum ritmi sirenden önceliklidir.**
 - **Susturma (`silence`):** Buzzer 5 dk susar, siren kapanır. Süre bitince tehlike sürüyorsa tekrar öter. Bu sırada **yeni** bir alarm başlarsa (ör. gaz varken yangın) susturma hemen iptal olur.
-- **LCD:** Alarm sürerken `!! YANGIN !!`, `!! GAZ KACAGI !!` veya `!! SU BASKINI !!` yazar; alarm ekranı her şeyin önüne geçer.
+- **LCD:** Alarm sürerken `!! YANGIN !!` veya `!! GAZ KACAGI !!` yazar; alarm ekranı her şeyin önüne geçer.
 
 ---
 
@@ -467,7 +452,7 @@ Ayrıntılar: `approach` bir kez gönderilir; kişi `approach_cm + 15` cm'nin ö
 2. **Geçici mesaj** (`lcd` komutuyla, `sec` saniye; varsayılan 10). 16 karakterden uzun satırlar kesilir; LCD'nin gösteremeyeceği karakterler `?` olur.
 3. **Durum ekranı** (normalde, saniyede bir ve yalnızca metin değiştiyse güncellenir):
    ```
-   Sic 24.0C Nem45%        (DHT okunamıyorsa: Sic --.-C Nem--%)
+   Sicaklik 24.0C          (DHT okunamıyorsa: Sicaklik --.-C)
    Isiniyor 42 sn          (ilk 60 sn)
    Kapi:Kapali Koru        (sonrasında; "Koru" = güvenlik modu açık)
    ```
@@ -483,7 +468,6 @@ Yine de bazı işler kısa süre "bekletir":
 | İş | Ne sıklıkla | Ne kadar bekletir |
 |---|---|---|
 | DHT11 okuma | 2 sn'de bir | ~25 ms; bunun ~5 ms'inde **kesmeler kapalı** |
-| HC-SR04 ölçüm | 150 ms'de bir | en fazla 25 ms (önde cisim yoksa) |
 | RFID yoklama | 150 ms'de bir | ~25 ms (önde kart yokken) |
 | LCD'ye bir satır yazma | yalnızca metin değişince | ~20 ms |
 | `state` gönderme | 2 sn'de bir | ~25 ms (300 karakter, 115200 baud) |
@@ -522,15 +506,15 @@ Yeni özellik eklersen derleme çıktısındaki `RAM:` satırının **%75'in alt
 | Monitörde anlamsız karakterler | Hız 115200 değil. |
 | Komut yazıyorum, cevap yok | Satır sonu `\n` gitmiyor (Arduino IDE'de "Newline" seç); JSON'da tırnaklar düz `"` olmalı (Word'den kopyalanan “ ” tırnaklar olmaz). |
 | `parse` hatası alıyorum ama JSON doğru | Türkçe karakter veya akıllı tırnak var; ya da DHT okuması sırasında bayt kaybı oldu → tekrar gönder. |
-| Durduk yere gaz/su alarmı | Sensör takılı değil ve bayrağı 1 → 0 yap. Ya da eşik çok düşük → kalibre et. |
+| Durduk yere gaz alarmı | Sensör takılı değil ve bayrağı 1 → 0 yap. Ya da eşik çok düşük → kalibre et. |
 | Sürekli sahte hareket / intrusion | PIR takılı değil (`OZELLIK_PIR=0`) ya da PIR'in hassasiyet potu çok yüksek. |
 | `temp` hep `null` | DHT kablosu (D2), besleme; ya da `DHT_TIP` yanlış (gerçek kartta DHT11). |
-| `dist_cm` hep `null` | Trig/Echo yer değiştirmiş; sensör 5V almıyor; önde 4 m içinde cisim yok. |
 | LCD boş / sadece kutucuklar | Arkadaki **kontrast vidasını** çevir. Adresi `test_i2c_tarayici` ile kontrol et. |
-| Servo hareket edince kart resetleniyor | Servo USB'den besleniyor → harici 5V + ortak GND. |
+| Şerit yanınca kart resetleniyor | Şerit USB'den besleniyor → harici 5V + ortak GND; gerekirse `SERIT_MAX_PARLAKLIK` küçült. |
+| Şerit yanlış renk gösteriyor | Renk sırası farklı → `serit.cpp`'de `NEO_GRB` yerine `NEO_RGB` dene. |
 | RFID okumuyor | 3.3V'a bağlı mı? `test_rfid` sürüm olarak 0x00/0xFF diyorsa kablo hatası. Kart 1-3 cm yakında mı? |
-| Buzzer program açılınca sürekli ötüyor | Modülün ters tetiklemeli → `BUZZER_OTEN_SEVIYE LOW`. |
-| Kart rastgele yeniden başlıyor | Güç yetersizliği (servo) veya RAM taşması (yeni eklenen kod). [Bölüm 15](#15-bellek-ram--flash). |
+| Buzzer program açılınca sürekli ötüyor | Modül ters tetiklemeli olabilir; donanım ekibine sor. |
+| Kart rastgele yeniden başlıyor | Güç yetersizliği (şerit) veya RAM taşması (yeni eklenen kod). [Bölüm 15](#15-bellek-ram--flash). |
 
 ---
 

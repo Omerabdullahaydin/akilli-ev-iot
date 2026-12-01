@@ -1,5 +1,5 @@
 // ============================================================================
-//  test_mq2.cpp  —  MQ-2 gaz sensörü: ısınma ve KALİBRASYON
+//  test_mq5.cpp  —  MQ-5 gaz sensörü: ısınma ve KALİBRASYON
 // ============================================================================
 //
 //  BAĞLANTI:
@@ -7,11 +7,11 @@
 //    (DO ucu kullanılmıyor; o, modülün üstündeki potla ayarlanan basit
 //     bir "eşik aşıldı" çıkışıdır.)
 //
-//  !! GÜVENLİK: MQ-2 bir hobi sensörüdür, GERÇEK GAZ ALARM CİHAZI DEĞİLDİR.
+//  !! GÜVENLİK: MQ-5 bir hobi sensörüdür, GERÇEK GAZ ALARM CİHAZI DEĞİLDİR.
 //  !! Evdeki gerçek güvenlik için sertifikalı dedektör kullanılmalıdır.
 //
 //  ISINMA
-//    MQ-2'nin içinde küçük bir ısıtıcı var (dokununca ılık olması normal).
+//    MQ-5'nin içinde küçük bir ısıtıcı var (dokununca ılık olması normal).
 //    Açıldıktan sonra değer önce yüksek başlar, 1-3 dakikada oturur.
 //    YENİ bir sensör ilk kullanımda birkaç saat (üretici 24-48 saat öneriyor)
 //    çalıştırılınca daha kararlı olur.
@@ -40,7 +40,7 @@ int enYuksek = 0;
 
 void setup() {
     Serial.begin(SERI_HIZ);
-    Serial.println(F("=== TEST: MQ-2 GAZ SENSORU (pin A0) ==="));
+    Serial.println(F("=== TEST: MQ-5 GAZ SENSORU (pin A0) ==="));
     Serial.println(F("Sensor isiniyor; ilk 1-3 dakikadaki degerlere guvenme."));
     Serial.println(F("Temiz havada 3 dk bekle, 'ortalama' degerini not et."));
     Serial.println(F("Esik = temiz hava degeri + 150..250. config.h -> GAZ_ESIK"));
@@ -55,7 +55,7 @@ void loop() {
 
     if (simdi - sonOrnek >= 100) {
         sonOrnek = simdi;
-        int deger = analogRead(PIN_MQ2);     // 0..1023
+        int deger = analogRead(PIN_MQ5);     // 0..1023
         toplam += deger;
         ornekSayisi++;
         if (deger < enDusuk) {

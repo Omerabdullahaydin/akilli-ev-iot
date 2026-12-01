@@ -11,7 +11,7 @@ __init__.py NEDİR?
 PAKETİN DOSYALARI (okuma sırası önerisi)
     hatalar.py    -> bütün hata türleri
     protokol.py   -> PROTOKOL.md'nin Python hâli (kodla / çöz / doğrula)
-    simulator.py  -> donanımsız deneme için sahte NANO ve UNO
+    simulator.py  -> donanımsız deneme için sahte UNO
     tasima.py     -> baytları taşıyan katman (seri port veya simülatör)
     dugum.py      -> tek bir kartla konuşma (thread, id, ack, tekrar deneme)
     ev.py         -> dış dünyaya açılan Ev sınıfı (cephe)

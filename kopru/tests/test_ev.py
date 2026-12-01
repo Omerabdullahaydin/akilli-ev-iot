@@ -14,9 +14,7 @@ import pytest
 
 from akilli_ev import Ev
 from akilli_ev.hatalar import BaglantiYok, BilinmeyenOda, GecersizArguman
-from akilli_ev.simulator import (ALARM_BITIS_SN, PERDE_TAM_SURE_SN, UNO_ACILIS_MESGUL_SN,
-                                 Saat, SimNano)
-from akilli_ev.tasima import SimTasima
+from akilli_ev.simulator import ALARM_BITIS_SN, UNO_ACILIS_MESGUL_SN, Saat
 from yardimcilar import bekle, olay_var_mi
 
 
@@ -24,15 +22,15 @@ from yardimcilar import bekle, olay_var_mi
 # Her komut kartın durumunu değiştiriyor mu?
 # =============================================================================
 def test_isik(ev):
-    nano = ev.simulasyon.nano
+    uno = ev.simulasyon.uno
     ev.isik_ayarla(seviye=80)
-    assert nano.isik == 80
+    assert uno.serit_seviyesi() == 80
     ev.isik_ayarla(acik=False)
-    assert nano.isik == 0
+    assert uno.serit_seviyesi() == 0
     ev.isik_ayarla(acik=True)
-    assert nano.isik == 80          # son parlaklık
+    assert uno.serit_seviyesi() == 80          # son parlaklık
     ev.isik_ayarla(seviye=10, oda="salon")
-    assert nano.isik == 10
+    assert uno.serit_seviyesi() == 10
 
 
 def test_isik_hatalari(ev):
@@ -42,41 +40,28 @@ def test_isik_hatalari(ev):
         ev.isik_ayarla()                     # ne seviye ne acik
     with pytest.raises(GecersizArguman):
         ev.isik_ayarla(seviye=101)
-    assert ev.simulasyon.nano.isik == 0      # hiçbiri karta ulaşmadı
+    assert ev.simulasyon.uno.serit_seviyesi() == 0      # hiçbiri karta ulaşmadı
 
 
-def test_rgb_fan_role(ev):
-    nano = ev.simulasyon.nano
+def test_rgb(ev):
+    uno = ev.simulasyon.uno
     ev.rgb_ayarla(255, 120, 0)
-    ev.fan_ayarla(60)
-    ev.role_ayarla(True)
-    assert nano.rgb == [255, 120, 0]
-    assert nano.fan == 60
-    assert nano.role is True
-    ev.role_ayarla(False)
-    assert nano.role is False
+    assert uno.rgb == [255, 120, 0]
+    # Işık komutu şeridi beyaza çevirir (aynı şeridi paylaşıyorlar).
+    ev.isik_ayarla(seviye=100)
+    assert uno.rgb == [255, 255, 255]
 
 
 def test_hepsini_kapat(ev):
-    nano = ev.simulasyon.nano
+    uno = ev.simulasyon.uno
     ev.isik_ayarla(seviye=50)
     ev.rgb_ayarla(1, 2, 3)
-    ev.fan_ayarla(40)
-    ev.role_ayarla(True)
     ev.hepsini_kapat()
-    assert (nano.isik, nano.rgb, nano.fan, nano.role) == (0, [0, 0, 0], 0, False)
+    assert uno.rgb == [0, 0, 0]
+    assert uno.serit_seviyesi() == 0
 
 
-def test_perde_ve_curtain_done_olayi(ev, olaylar):
-    ev.perde_ayarla(100)
-    assert ev.simulasyon.nano.perde_hedef == 100
-    ev.simulasyon.zamani_ilerlet(PERDE_TAM_SURE_SN + 0.5)
-    assert bekle(lambda: olay_var_mi(olaylar, "curtain_done", pos=100, dugum="B"))
-    ev.perde_sifirla()
-    assert ev.simulasyon.nano.perde_konum == 0
-
-
-def test_guvenlik_siren_kilit(ev):
+def test_guvenlik_ve_siren(ev):
     uno = ev.simulasyon.uno
     ev.guvenlik_modu(True)
     assert uno.armed is True
@@ -85,10 +70,6 @@ def test_guvenlik_siren_kilit(ev):
     assert uno.buzzer_durumu() == "siren"
     ev.alarm_sustur()
     assert uno.siren is False
-    ev.kilit(True)
-    assert uno.kilit_acik is True
-    ev.kilit(False)
-    assert uno.kilit_acik is False
     ev.guvenlik_modu(False)
     assert uno.armed is False
 
@@ -104,13 +85,14 @@ def test_lcd_yaz_turkce_ve_kisaltma(ev):
 
 def test_esik_ayarla(ev):
     uno = ev.simulasyon.uno
-    ev.esik_ayarla(gaz=450, yaklasma_cm=30)
+    ev.esik_ayarla(gaz=450)
     assert uno.esikler["gas"] == 450
-    assert uno.esikler["approach_cm"] == 30
-    ev.esik_ayarla(yangin_sicaklik=40, su=600, alkis=700)
+    ev.esik_ayarla(yangin_sicaklik=40)
     assert uno.esikler["fire_temp"] == 40
-    assert uno.esikler["water"] == 600
-    assert uno.esikler["clap"] == 700
+    ev.esik_ayarla(yakin_cm=35)
+    assert uno.esikler["near_cm"] == 35
+    with pytest.raises(GecersizArguman):
+        ev.esik_ayarla(yakin_cm=4)
     with pytest.raises(GecersizArguman):
         ev.esik_ayarla()
     with pytest.raises(GecersizArguman):
@@ -123,24 +105,21 @@ def test_esik_ayarla(ev):
 def test_durum(ev):
     ev.isik_ayarla(seviye=33)
     durum = ev.durum(tazele=True)
-    assert durum["nano"]["bagli"] is True
+    assert "nano" not in durum
     assert durum["uno"]["bagli"] is True
-    assert durum["nano"]["durum"]["light"] == 33
+    assert durum["uno"]["durum"]["lamp"] == 33
     assert "temp" in durum["uno"]["durum"]
-    assert "type" not in durum["nano"]["durum"]
-    assert durum["nano"]["son_guncelleme"] is not None
-    assert durum["nano"]["port"] == "SIM-B"
+    assert "type" not in durum["uno"]["durum"]
+    assert durum["uno"]["son_guncelleme"] is not None
+    assert durum["uno"]["port"] == "SIM-A"
 
 
-def test_yalniz_nano_ile_ev(saat):
-    ev = Ev(SimTasima(SimNano(saat)), None, komut_zaman_asimi=0.2)
+def test_karta_baglanilamazsa_komut_hatasi(saat):
+    ev = Ev(None, komut_zaman_asimi=0.2)
     try:
-        ev.isik_ayarla(seviye=5)
         with pytest.raises(BaglantiYok):
             ev.guvenlik_modu(True)
-        durum = ev.durum()
-        assert durum["uno"]["bagli"] is False
-        assert durum["nano"]["bagli"] is True
+        assert ev.durum()["uno"]["bagli"] is False
     finally:
         ev.kapat()
 
@@ -148,7 +127,7 @@ def test_yalniz_nano_ile_ev(saat):
 def test_with_blogu_kapatir(saat):
     with Ev.simulator_ile(saat=saat) as ev:
         ev.isik_ayarla(seviye=1)
-    assert ev.nano.bagli is False
+    assert ev.uno.bagli is False
 
 
 # =============================================================================
@@ -157,8 +136,8 @@ def test_with_blogu_kapatir(saat):
 def test_olaylara_dugum_alani_eklenir(isinmis_ev, olaylar):
     isinmis_ev.simulasyon.uno.hareket_ayarla(True)
     assert bekle(lambda: olay_var_mi(olaylar, "motion", on=True, dugum="A"))
-    isinmis_ev.simulasyon.nano.buton_bas("mode")
-    assert bekle(lambda: olay_var_mi(olaylar, "button", which="mode", dugum="B"))
+    isinmis_ev.simulasyon.uno.kart_okut("DEADBEEF")
+    assert bekle(lambda: olay_var_mi(olaylar, "rfid", uid="DEADBEEF", dugum="A"))
 
 
 def test_gaz_alarmi_ev_uzerinden(isinmis_ev, olaylar):
@@ -170,27 +149,6 @@ def test_gaz_alarmi_ev_uzerinden(isinmis_ev, olaylar):
     ev.simulasyon.uno.gaz_ayarla(100)
     ev.simulasyon.zamani_ilerlet(ALARM_BITIS_SN + 1)
     assert bekle(lambda: olay_var_mi(olaylar, "alarm", kind="gas", on=False))
-
-
-def test_sustur_butonu_unoya_silence_gonderir(isinmis_ev, olaylar):
-    ev = isinmis_ev
-    ev.simulasyon.uno.gaz_ayarla(800)
-    assert bekle(lambda: ev.simulasyon.uno.buzzer_durumu() == "alarm_hizli")
-    ev.simulasyon.nano.buton_bas("silence")
-    assert bekle(lambda: ev.simulasyon.uno.susturuldu)
-    assert ev.simulasyon.uno.buzzer_durumu() == "kapali"
-    # Buton olayı yine de dinleyicilere iletilir
-    assert bekle(lambda: olay_var_mi(olaylar, "button", which="silence"))
-
-
-def test_mod_butonu_silence_gondermez(isinmis_ev, olaylar):
-    ev = isinmis_ev
-    ev.simulasyon.uno.gaz_ayarla(800)
-    ev.simulasyon.nano.buton_bas("mode")
-    # Dağıtıcı, olayı dinleyicilere iletmeden ÖNCE susturma kararını verir;
-    # olay listeye düştüyse karar verilmiş demektir.
-    assert bekle(lambda: olay_var_mi(olaylar, "button", which="mode"))
-    assert ev.simulasyon.uno.susturuldu is False
 
 
 def test_intrusion_yalniz_guvenlik_modunda(isinmis_ev, olaylar):
@@ -231,7 +189,7 @@ def test_geri_cagirma_icinden_komut_deadlock_olmaz(isinmis_ev):
     # Zaman aşımlı bekleme: kilitlenme olursa test sonsuza dek takılmaz, başarısız olur.
     assert bitti.wait(3.0), "geri cagirma 3 sn icinde bitmedi (kilitlenme?)"
     assert sonuc.get("tamam") is True, sonuc.get("hata")
-    assert ev.simulasyon.nano.isik == 75
+    assert ev.simulasyon.uno.serit_seviyesi() == 75
     assert sonuc["thread"] == "akilli-ev-olay-dagitici"
     assert not sonuc["thread"].startswith("akilli-ev-okuyucu")
 
@@ -241,89 +199,76 @@ def test_hatali_dinleyici_digerlerini_durdurmaz(isinmis_ev, olaylar):
         raise RuntimeError("bilerek hata")
 
     isinmis_ev.olay_dinle(bozuk)
-    isinmis_ev.simulasyon.nano.buton_bas("mode")
-    assert bekle(lambda: olay_var_mi(olaylar, "button", which="mode"))
+    isinmis_ev.simulasyon.uno.kart_okut("CAFEBABE")
+    assert bekle(lambda: olay_var_mi(olaylar, "rfid", uid="CAFEBABE"))
 
 
 # =============================================================================
 # Kart yeniden başlayınca geri yükleme
 # =============================================================================
-def test_nano_yeniden_baslayinca_geri_yukleme(ev, olaylar, caplog):
-    nano = ev.simulasyon.nano
+def test_serit_yeniden_baslayinca_geri_yukleme(ev, olaylar):
+    uno = ev.simulasyon.uno
     ev.isik_ayarla(seviye=60)
-    ev.rgb_ayarla(10, 20, 30)
-    ev.fan_ayarla(45)
-    ev.role_ayarla(True)
-    ev.perde_ayarla(70)
-    ev.simulasyon.zamani_ilerlet(PERDE_TAM_SURE_SN)
+    ev.rgb_ayarla(10, 20, 30)          # şeride EN SON verilen komut bu
 
-    # caplog: pytest'in log yakalayıcısı; uyarı loglandı mı kontrol edeceğiz.
-    with caplog.at_level(logging.WARNING):
-        nano.yeniden_baslat()        # elektrik gitti-geldi gibi
-        assert bekle(lambda: olay_var_mi(olaylar, "yeniden_basladi", dugum="B"))
-
-    assert nano.isik == 60
-    assert nano.rgb == [10, 20, 30]
-    assert nano.fan == 45
-    assert nano.role is True
-    # Perde bilerek geri yüklenmedi ve uyarı yazıldı
-    assert nano.perde_hedef == 0
-    assert "Perde konumu GERI YUKLENMEDI" in caplog.text
+    uno.yeniden_baslat()               # elektrik gitti-geldi gibi
+    assert bekle(lambda: olay_var_mi(olaylar, "yeniden_basladi", dugum="A"))
+    assert uno.rgb == [10, 20, 30]
 
 
 def test_isik_kapaliyken_yeniden_baslama(ev, olaylar):
-    nano = ev.simulasyon.nano
+    uno = ev.simulasyon.uno
     ev.isik_ayarla(seviye=60)
     ev.isik_ayarla(acik=False)
-    nano.yeniden_baslat()
+    uno.yeniden_baslat()
     # "yeniden_basladi" köprü olayı, geri yükleme BİTTİKTEN sonra gönderilir.
-    assert bekle(lambda: olay_var_mi(olaylar, "yeniden_basladi", dugum="B"))
-    assert nano.isik == 0
+    assert bekle(lambda: olay_var_mi(olaylar, "yeniden_basladi", dugum="A"))
+    assert uno.serit_seviyesi() == 0
     # Kart son parlaklığı unuttu (100); Ev de aynı şeyi varsaymalı
     ev.isik_ayarla(acik=True)
-    assert nano.isik == 100
+    assert uno.serit_seviyesi() == 100
 
 
 def test_uno_yeniden_baslayinca_armed_ve_config(ev, olaylar):
     uno = ev.simulasyon.uno
     ev.guvenlik_modu(True)
-    ev.esik_ayarla(gaz=550, yaklasma_cm=25)
+    ev.esik_ayarla(gaz=550, yangin_sicaklik=42)
     uno.yeniden_baslat()
     assert bekle(lambda: olay_var_mi(olaylar, "yeniden_basladi", dugum="A"))
     assert uno.armed is True
     assert uno.esikler["gas"] == 550
-    assert uno.esikler["approach_cm"] == 25
+    assert uno.esikler["fire_temp"] == 42
 
 
 def test_geri_yukleme_yoldaki_kullanici_komutunu_ezmez(ev, olaylar):
     """Kart yeniden başladığı anda kullanıcının bir komutu yoldaysa, geri yükleme
     kullanıcının YENİ değerini görmeli; eski değeri kartın üstüne yazmamalı."""
-    nano = ev.simulasyon.nano
+    uno = ev.simulasyon.uno
     ev.isik_ayarla(seviye=80)
     # Kullanıcının komutu "yolda": komut kilidi şu an bu thread'de.
     with ev._komut_kilidi:
-        nano.yeniden_baslat()
+        uno.yeniden_baslat()
         # Okuma thread'i yeni hello'yu gördü; dağıtıcı thread geri yüklemeye
         # başlayıp komut kilidini beklemeye geçsin diye kısa bir süre tanı.
-        assert bekle(lambda: ev.nano.yeniden_baslama_sayisi == 1)
+        assert bekle(lambda: ev.uno.yeniden_baslama_sayisi == 1)
         time.sleep(0.2)
         # Kullanıcının yeni ayarı (aynı thread, RLock olduğu için kilidi tekrar alabilir).
         ev.isik_ayarla(seviye=30)
-    assert bekle(lambda: olay_var_mi(olaylar, "yeniden_basladi", dugum="B"))
-    assert nano.isik == 30                     # geri yükleme 80'i geri getirmedi
-    assert ev._istenen_nano["light"] == 30     # Ev'in bildiği ile kart aynı
+    assert bekle(lambda: olay_var_mi(olaylar, "yeniden_basladi", dugum="A"))
+    assert uno.serit_seviyesi() == 30          # geri yükleme 80'i geri getirmedi
+    assert ev._istenen_uno["serit"] == ("light", 30)   # Ev'in bildiği ile kart aynı
 
 
 def test_kablo_cekilip_takilinca_geri_yukleme(ev, olaylar):
-    nano = ev.simulasyon.nano
-    ev.fan_ayarla(80)
-    ev.simulasyon.nano_tasima.kabloyu_cek()
-    assert bekle(lambda: olay_var_mi(olaylar, "baglanti", dugum="B", bagli=False))
+    uno = ev.simulasyon.uno
+    ev.isik_ayarla(seviye=80)
+    ev.simulasyon.uno_tasima.kabloyu_cek()
+    assert bekle(lambda: olay_var_mi(olaylar, "baglanti", dugum="A", bagli=False))
     with pytest.raises(BaglantiYok):
-        ev.fan_ayarla(10)
-    ev.simulasyon.nano_tasima.kabloyu_tak()
-    assert bekle(lambda: olay_var_mi(olaylar, "yeniden_basladi", dugum="B"))
-    assert bekle(lambda: nano.fan == 80)        # BaglantiYok olan 10 değil, son başarılı 80
+        ev.isik_ayarla(seviye=10)
+    ev.simulasyon.uno_tasima.kabloyu_tak()
+    assert bekle(lambda: olay_var_mi(olaylar, "yeniden_basladi", dugum="A"))
+    assert bekle(lambda: uno.serit_seviyesi() == 80)   # BaglantiYok olan 10 değil, son başarılı 80
 
 
 # =============================================================================
@@ -336,7 +281,7 @@ def test_kayipli_hatta_komutlar_basarili():
     try:
         for seviye in (10, 20, 30, 40, 50, 60):
             ev.isik_ayarla(seviye=seviye)
-            assert ev.simulasyon.nano.isik == seviye
+            assert ev.simulasyon.uno.serit_seviyesi() == seviye
         ev.guvenlik_modu(True)
         assert ev.simulasyon.uno.armed is True
     finally:

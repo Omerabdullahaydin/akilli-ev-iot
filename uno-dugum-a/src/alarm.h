@@ -4,7 +4,7 @@
 //
 //  BU DOSYA NE İŞE YARAR?
 //  ----------------------
-//  alarm.cpp, sensör değerlerine bakıp YANGIN, GAZ KAÇAĞI ve SU BASKINI
+//  alarm.cpp, sensör değerlerine bakıp YANGIN ve GAZ KAÇAĞI
 //  durumlarını kendi kendine tespit eder ve buzzer'ı öttürür.
 //
 //  NEDEN KARTIN KENDİSİ KARAR VERİYOR? (GÜVENLİK!)
@@ -56,5 +56,5 @@ unsigned long susturmaKalanDakika();  // LCD'de "Susturuldu 4 dk" yazmak için
 
 bool yanginAlarmi();
 bool gazAlarmi();     // DİKKAT: yangın varken de true olabilir (bkz. alarm.cpp)
-bool suAlarmi();
+bool yakinAlarmi();   // HC-SR04: cisim eşikten yakın
 bool herhangiAlarmVar();

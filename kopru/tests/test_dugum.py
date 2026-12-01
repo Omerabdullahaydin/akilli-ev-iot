@@ -12,7 +12,7 @@ import pytest
 
 from akilli_ev.dugum import Dugum
 from akilli_ev.hatalar import (BaglantiYok, GecersizArguman, KomutReddedildi, ZamanAsimi)
-from akilli_ev.simulator import Saat, SimNano, SimUno
+from akilli_ev.simulator import Saat, SimUno, SimUno
 from akilli_ev.tasima import SimTasima
 from yardimcilar import bekle
 
@@ -48,34 +48,34 @@ def dugum_kur(sim, toplayici=None, beklenen=None):
 
 
 @pytest.fixture
-def nano_dugum(saat):
-    sim = SimNano(saat)
+def uno_dugum(saat):
+    sim = SimUno(saat)
     toplayici = HaberToplayici()
-    dugum, tasima = dugum_kur(sim, toplayici, beklenen="B")
+    dugum, tasima = dugum_kur(sim, toplayici, beklenen="A")
     yield dugum, sim, tasima, toplayici
     dugum.kapat()
 
 
-def test_hello_ile_kimlik_ogrenilir(nano_dugum):
-    dugum, sim, _, _ = nano_dugum
+def test_hello_ile_kimlik_ogrenilir(uno_dugum):
+    dugum, sim, _, _ = uno_dugum
     assert dugum.bagli
-    assert dugum.dugum_adi == "B"
+    assert dugum.dugum_adi == "A"
     assert dugum.fw == sim.FW_SURUMU
     assert dugum.proto == 1
 
 
-def test_komut_ack_doner_ve_durumu_degistirir(nano_dugum):
-    dugum, sim, _, _ = nano_dugum
+def test_komut_ack_doner_ve_durumu_degistirir(uno_dugum):
+    dugum, sim, _, _ = uno_dugum
     ack = dugum.komut_gonder("light", level=42, zaman_asimi=0.5)
     assert ack["ok"] is True
-    assert sim.isik == 42
+    assert sim.serit_seviyesi() == 42
     # ack'ten sonra gelen state önbelleğe girer
-    assert bekle(lambda: (dugum.son_durum_kopyasi()[0] or {}).get("light") == 42)
+    assert bekle(lambda: (dugum.son_durum_kopyasi()[0] or {}).get("lamp") == 42)
     assert dugum.son_durum_kopyasi()[1] is not None   # zaman damgası
 
 
-def test_idler_artar(nano_dugum):
-    dugum, sim, _, _ = nano_dugum
+def test_idler_artar(uno_dugum):
+    dugum, sim, _, _ = uno_dugum
     sim.alinan_komutlar.clear()
     dugum.komut_gonder("ping")
     dugum.komut_gonder("ping")
@@ -83,8 +83,8 @@ def test_idler_artar(nano_dugum):
     assert idler[1] == idler[0] + 1
 
 
-def test_id_65535ten_sonra_1e_sarar(nano_dugum):
-    dugum, sim, _, _ = nano_dugum
+def test_id_65535ten_sonra_1e_sarar(uno_dugum):
+    dugum, sim, _, _ = uno_dugum
     dugum._son_id = 65534       # testi hızlandırmak için sayacı sona yaklaştır
     sim.alinan_komutlar.clear()
     dugum.komut_gonder("ping")
@@ -92,39 +92,39 @@ def test_id_65535ten_sonra_1e_sarar(nano_dugum):
     assert [k["id"] for k in sim.alinan_komutlar] == [65535, 1]
 
 
-def test_gecersiz_komut_karta_gitmez(nano_dugum):
-    dugum, sim, _, _ = nano_dugum
+def test_gecersiz_komut_karta_gitmez(uno_dugum):
+    dugum, sim, _, _ = uno_dugum
     sim.alinan_komutlar.clear()
     with pytest.raises(GecersizArguman):
         dugum.komut_gonder("light", level=500)
     with pytest.raises(GecersizArguman):
-        dugum.komut_gonder("arm", on=True)          # UNO komutu NANO'ya gönderilmez
+        dugum.komut_gonder("curtain", pos=50)        # artık olmayan komut karta gönderilmez
     assert sim.alinan_komutlar == []
 
 
-def test_kayip_komutta_tekrar_dener(nano_dugum):
-    dugum, sim, _, _ = nano_dugum
+def test_kayip_komutta_tekrar_dener(uno_dugum):
+    dugum, sim, _, _ = uno_dugum
     sim.alinan_komutlar.clear()
     sim.sonraki_komutlari_dusur(2)                  # ilk iki gönderim kaybolsun
-    ack = dugum.komut_gonder("fan", speed=30, zaman_asimi=0.05, deneme=3)
+    ack = dugum.komut_gonder("light", level=30, zaman_asimi=0.05, deneme=3)
     assert ack["ok"] is True
-    assert sim.fan == 30
+    assert sim.serit_seviyesi() == 30
     assert len(sim.alinan_komutlar) == 1            # karta yalnız 3. deneme ulaştı
 
 
-def test_kayip_ackta_ayni_id_ile_tekrar(nano_dugum):
-    dugum, sim, _, _ = nano_dugum
+def test_kayip_ackta_ayni_id_ile_tekrar(uno_dugum):
+    dugum, sim, _, _ = uno_dugum
     sim.alinan_komutlar.clear()
     sim.sonraki_acklari_dusur(1)                    # komut uygulandı ama ack kayboldu
-    dugum.komut_gonder("relay", on=True, zaman_asimi=0.05, deneme=3)
-    assert sim.role is True
+    dugum.komut_gonder("arm", on=True, zaman_asimi=0.05, deneme=3)
+    assert sim.armed is True
     # Kart komutu iki kez aldı; ikisi de AYNI id ile (tekrar güvenli: mutlak değer)
     assert len(sim.alinan_komutlar) == 2
     assert sim.alinan_komutlar[0]["id"] == sim.alinan_komutlar[1]["id"]
 
 
-def test_hic_ack_gelmezse_zaman_asimi(nano_dugum):
-    dugum, sim, _, _ = nano_dugum
+def test_hic_ack_gelmezse_zaman_asimi(uno_dugum):
+    dugum, sim, _, _ = uno_dugum
     sim.sonraki_komutlari_dusur(3)
     with pytest.raises(ZamanAsimi):
         dugum.komut_gonder("ping", zaman_asimi=0.05, deneme=3)
@@ -133,31 +133,31 @@ def test_hic_ack_gelmezse_zaman_asimi(nano_dugum):
 
 
 def test_rastgele_kayipta_hepsi_sonunda_basarili(saat):
-    sim = SimNano(saat, kayip_orani=0.2, rastgele_tohum=7)
+    sim = SimUno(saat, kayip_orani=0.2, rastgele_tohum=7)
     dugum, _ = dugum_kur(sim)
     try:
         for seviye in range(0, 100, 5):
             dugum.komut_gonder("light", level=seviye, zaman_asimi=0.05, deneme=10)
-            assert sim.isik == seviye
+            assert sim.serit_seviyesi() == seviye
     finally:
         dugum.kapat()
 
 
 def test_ok_false_istisna_ve_tekrar_yok(saat):
-    sim = SimUno(saat, servo=False)
+    sim = SimUno(saat, lcd=False)
     dugum, _ = dugum_kur(sim, beklenen="A")
     try:
         sim.alinan_komutlar.clear()
         with pytest.raises(KomutReddedildi) as bilgi:
-            dugum.komut_gonder("lock", open=True)
+            dugum.komut_gonder("lcd", l1="merhaba")
         assert bilgi.value.err == "disabled"
         assert len(sim.alinan_komutlar) == 1        # reddedilen komut tekrar denenmez
     finally:
         dugum.kapat()
 
 
-def test_bozuk_satirlar_okuyucuyu_cokertmez(nano_dugum):
-    dugum, sim, _, _ = nano_dugum
+def test_bozuk_satirlar_okuyucuyu_cokertmez(uno_dugum):
+    dugum, sim, _, _ = uno_dugum
     # Kartın çıkışına çöp baytlar ve yarım JSON koyuyoruz (açılıştaki gürültü gibi).
     sim._cikis.put(b"\x00\xff\xfe\n")
     sim._cikis.put(b'{"type":"ack","id":\n')
@@ -165,22 +165,22 @@ def test_bozuk_satirlar_okuyucuyu_cokertmez(nano_dugum):
     assert dugum.komut_gonder("ping")["ok"] is True
 
 
-def test_yeni_hello_yeniden_basladi_haberi(nano_dugum):
-    dugum, sim, _, toplayici = nano_dugum
+def test_yeni_hello_yeniden_basladi_haberi(uno_dugum):
+    dugum, sim, _, toplayici = uno_dugum
     sim.yeniden_baslat()
     assert bekle(lambda: "yeniden_basladi" in toplayici.turler())
     assert dugum.yeniden_baslama_sayisi == 1
 
 
-def test_olaylar_dinleyiciye_iletilir(nano_dugum):
-    dugum, sim, _, toplayici = nano_dugum
-    sim.buton_bas("mode")
-    assert bekle(lambda: ("olay", {"type": "event", "name": "button", "which": "mode"})
+def test_olaylar_dinleyiciye_iletilir(uno_dugum):
+    dugum, sim, _, toplayici = uno_dugum
+    sim.kart_okut("DEADBEEF")
+    assert bekle(lambda: ("olay", {"type": "event", "name": "rfid", "uid": "DEADBEEF"})
                  in toplayici.haberler)
 
 
-def test_kablo_cekilince_kopar_takilinca_yeniden_baglanir(nano_dugum):
-    dugum, sim, tasima, toplayici = nano_dugum
+def test_kablo_cekilince_kopar_takilinca_yeniden_baglanir(uno_dugum):
+    dugum, sim, tasima, toplayici = uno_dugum
     tasima.kabloyu_cek()
     assert bekle(lambda: not dugum.bagli)
     with pytest.raises(BaglantiYok):
@@ -195,10 +195,10 @@ def test_kablo_cekilince_kopar_takilinca_yeniden_baglanir(nano_dugum):
 
 
 def test_baslangicta_port_yoksa_arka_planda_baglanir(saat):
-    sim = SimNano(saat)
+    sim = SimUno(saat)
     tasima = SimTasima(sim)
     tasima.kabloyu_cek()
-    dugum = Dugum(tasima, "test", "B", None, yeniden_baglanma_araligi=0.05)
+    dugum = Dugum(tasima, "test", "A", None, yeniden_baglanma_araligi=0.05)
     dugum.baslat()                      # hata fırlatmaz
     try:
         assert not dugum.bagli
@@ -210,7 +210,7 @@ def test_baslangicta_port_yoksa_arka_planda_baglanir(saat):
 
 
 def test_hello_gelmezse_status_ile_kimlik(saat):
-    sim = SimNano(saat)
+    sim = SimUno(saat)
     tasima = SimTasima(sim)
     # Bu kart port açılınca resetlenmiyormuş gibi davransın: hello'yu yut.
     asil_ac = tasima.ac
@@ -220,17 +220,17 @@ def test_hello_gelmezse_status_ile_kimlik(saat):
         sim.cikisi_temizle()
 
     tasima.ac = hellosuz_ac
-    dugum = Dugum(tasima, "test", "B", None)
+    dugum = Dugum(tasima, "test", "A", None)
     dugum.baslat()
     try:
         assert dugum.hazir_bekle(0.2)       # hello yok ama status cevabından öğrendi
-        assert dugum.dugum_adi == "B"
+        assert dugum.dugum_adi == "A"
     finally:
         dugum.kapat()
 
 
-def test_ayni_anda_bircok_thread_komut_gonderebilir(nano_dugum):
-    dugum, sim, _, _ = nano_dugum
+def test_ayni_anda_bircok_thread_komut_gonderebilir(uno_dugum):
+    dugum, sim, _, _ = uno_dugum
     sim.alinan_komutlar.clear()
     hatalar = []
     basarili_acklar = []
@@ -270,14 +270,14 @@ def test_ayni_anda_bircok_thread_komut_gonderebilir(nano_dugum):
     assert len(idler) == 80
 
 
-def test_kapat_ile_yeniden_baglanma_yarisi(nano_dugum):
+def test_kapat_ile_yeniden_baglanma_yarisi(uno_dugum):
     """Okuma thread'i portu yeniden açmak üzereyken kapat() çağrılırsa port açık kalmamalı.
 
     Yarışı elle kuruyoruz: taşıma kilidini biz tutuyoruz; ikinci bir thread
     _baglanmayi_dene()'nin ilk kontrolünü geçip kilidi beklemeye başlıyor.
     O sırada "kapat() çağrıldı" bayrağını kaldırıp kilidi bırakıyoruz.
     """
-    dugum, sim, tasima, _ = nano_dugum
+    dugum, sim, tasima, _ = uno_dugum
     dugum._durdur.set()              # okuma thread'i dursun, araya girmesin
     dugum._thread.join(timeout=2.0)
     dugum._durdur.clear()
@@ -302,10 +302,10 @@ def test_kapat_ile_yeniden_baglanma_yarisi(nano_dugum):
 
 
 def test_port_acilamazsa_sebebi_uyariya_yazilir(saat, caplog):
-    sim = SimNano(saat)
+    sim = SimUno(saat)
     tasima = SimTasima(sim)
     tasima.kabloyu_cek()             # açmaya çalışınca BaglantiKoptu("... kablo takili degil")
-    dugum = Dugum(tasima, "test", "B", None, yeniden_baglanma_araligi=0.05)
+    dugum = Dugum(tasima, "test", "A", None, yeniden_baglanma_araligi=0.05)
     try:
         with caplog.at_level(logging.WARNING):
             dugum.baslat()

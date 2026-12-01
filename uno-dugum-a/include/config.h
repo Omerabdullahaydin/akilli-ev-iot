@@ -86,21 +86,21 @@
 
 
 // ============================================================================
-//  BÖLÜM 2: PİN PLANI  (takım raporundaki plan — DEĞİŞTİRME)
+//  BÖLÜM 2: PİN PLANI  (donanım ekibinin Arduino kodundaki bağlantılar — DEĞİŞTİRME)
 // ============================================================================
 //
 //  Dijital pinler D0..D13 diye, analog pinler A0..A5 diye adlandırılır.
 //  D0 ve D1 USB seri haberleşme (laptop ile konuşma) için ayrılmıştır;
-//  onlara hiçbir şey takma! UNO'da bu planla boş pin kalmıyor.
+//  onlara hiçbir şey takma! Boş pin: A3 (ileride eklenecek parça için).
 
 // --- Dijital pinler ---
-const uint8_t PIN_DHT       = 2;   // DHT11 sıcaklık-nem sensörünün DATA ucu
-const uint8_t PIN_PIR       = 3;   // HC-SR501 hareket sensörünün OUT ucu
-const uint8_t PIN_TRIG      = 4;   // HC-SR04 mesafe sensörü: Trig (tetik, çıkış)
+const uint8_t PIN_DHT       = 2;   // DHT11 DATA ucu (yalnızca SICAKLIK kullanılır, nem okunmaz)
+const uint8_t PIN_TRIG      = 3;   // HC-SR04 mesafe sensörü: Trig (tetik, çıkış)
+const uint8_t PIN_BUZZER    = 4;   // Buzzer (tone() ile çalınır)
 const uint8_t PIN_ECHO      = 5;   // HC-SR04 mesafe sensörü: Echo (yankı, giriş)
-const uint8_t PIN_BUZZER    = 6;   // Aktif buzzer (+ ucu)
+const uint8_t PIN_SUSTUR    = 6;   // Alarm susturma butonu (diğer ucu GND'ye)
 const uint8_t PIN_KAPI      = 7;   // Kapı/pencere düğmesi (diğer ucu GND'ye)
-const uint8_t PIN_SERVO     = 8;   // SG90 servo sinyal ucu (turuncu/sarı kablo)
+const uint8_t PIN_SERIT     = 8;   // WS2812B şerit LED veri ucu (DIN). 330-470 ohm direnç üzerinden
 const uint8_t PIN_RFID_RST  = 9;   // RC522 RFID: RST
 const uint8_t PIN_RFID_SS   = 10;  // RC522 RFID: SDA (=SS, "çip seçme")
 // D11 (MOSI), D12 (MISO), D13 (SCK): RC522'nin SPI hattı. Bunları kodda
@@ -110,10 +110,10 @@ const uint8_t PIN_RFID_SS   = 10;  // RC522 RFID: SDA (=SS, "çip seçme")
 // --- Analog pinler ---
 // analogRead() bu pinlerdeki gerilimi 0..1023 arası bir sayıya çevirir:
 // 0 V -> 0, 5 V -> 1023.
-const uint8_t PIN_MQ2       = A0;  // MQ-2 gaz sensörü analog çıkışı (AO)
-const uint8_t PIN_SU        = A1;  // Su seviyesi sensörü sinyal ucu (S)
+const uint8_t PIN_MQ5       = A0;  // MQ-5 gaz sensörü analog çıkışı (AO)
+const uint8_t PIN_PIR       = A1;  // HC-SR501 hareket sensörünün OUT ucu (analog pin dijital okunur)
 const uint8_t PIN_LDR       = A2;  // LDR + 10K gerilim bölücünün orta noktası
-const uint8_t PIN_SES       = A3;  // Ses sensörü analog çıkışı (AO)
+// A3: BOŞ
 // A4 (SDA) ve A5 (SCL): LCD'nin I2C hattı. I2C de donanımda sabittir;
 // Wire kütüphanesi bu pinleri kendisi kullanır.
 
@@ -125,13 +125,13 @@ const uint8_t PIN_SES       = A3;  // Ses sensörü analog çıkışı (AO)
 //  ÖNEMLİ: Bir sensörü henüz takmadıysan bayrağını 0 yap!
 //  Neden? Boşta kalan (hiçbir şeye bağlı olmayan) bir analog pin "havada"
 //  kalır ve elektriksel gürültü yüzünden RASTGELE değerler okur. Örneğin
-//  MQ-2 takılı değilken A0 bir an 500 okursa program bunu "gaz kaçağı"
+//  MQ-5 takılı değilken A0 bir an 500 okursa program bunu "gaz kaçağı"
 //  sanar ve SAHTE ALARM verir. Bayrak 0 olunca o sensör hiç okunmaz,
 //  laptopa giden "state" mesajında değeri null (yok) olarak gider.
 //
 //  Bayrağı değiştirmenin iki yolu:
 //   1) Buradaki 1'i 0 yap.
-//   2) platformio.ini'deki env'e  build_flags = -D OZELLIK_SU=0  ekle.
+//   2) platformio.ini'deki env'e  build_flags = -D OZELLIK_MQ5=0  ekle.
 
 #ifndef OZELLIK_LCD
 #define OZELLIK_LCD     1   // 16x2 I2C LCD ekran
@@ -141,20 +141,12 @@ const uint8_t PIN_SES       = A3;  // Ses sensörü analog çıkışı (AO)
 #define OZELLIK_RFID    1   // RC522 RFID kart okuyucu
 #endif
 
-#ifndef OZELLIK_SERVO
-#define OZELLIK_SERVO   1   // SG90 servo (kilit göstergesi)
+#ifndef OZELLIK_SERIT
+#define OZELLIK_SERIT   1   // WS2812B şerit LED (oda ışığı ve ruh hâli rengi)
 #endif
 
-#ifndef OZELLIK_MQ2
-#define OZELLIK_MQ2     1   // MQ-2 gaz sensörü (0 ise gaz ve yangın alarmı da kapanır)
-#endif
-
-#ifndef OZELLIK_SU
-#define OZELLIK_SU      1   // Su seviyesi sensörü (0 ise su baskını alarmı kapanır)
-#endif
-
-#ifndef OZELLIK_SES
-#define OZELLIK_SES     1   // Ses sensörü (0 ise "clap" olayı gelmez)
+#ifndef OZELLIK_MQ5
+#define OZELLIK_MQ5     1   // MQ-5 gaz sensörü (0 ise gaz ve yangın alarmı da kapanır)
 #endif
 
 #ifndef OZELLIK_LDR
@@ -162,17 +154,17 @@ const uint8_t PIN_SES       = A3;  // Ses sensörü analog çıkışı (AO)
 #endif
 
 #ifndef OZELLIK_MESAFE
-#define OZELLIK_MESAFE  1   // HC-SR04 mesafe sensörü (0 ise "approach" olayı gelmez)
+#define OZELLIK_MESAFE  1   // HC-SR04 mesafe sensörü (0 ise yakınlık alarmı kapanır)
 #endif
 
-// PIR için de bayrak koyduk: PIR takılı değilken D3 pini de "havada" kalır ve
+// PIR için de bayrak koyduk: PIR takılı değilken A1 pini de "havada" kalır ve
 // rastgele HIGH/LOW okuyup sahte "motion" (ve güvenlik modu açıksa sahte
 // "intrusion") olayları üretebilir. 0 olunca "motion" alanı null gider.
 #ifndef OZELLIK_PIR
 #define OZELLIK_PIR     1   // HC-SR501 hareket sensörü
 #endif
-// Not: DHT ve kapı düğmesinin bayrağı yok, çünkü takılı olmasalar da zarar
-// vermezler: DHT takılı değilse okuma başarısız olur ve sıcaklık/nem null
+// Not: DHT, kapı düğmesi ve sustur butonunun bayrağı yok, çünkü takılı olmasalar da zarar
+// vermezler: DHT takılı değilse okuma başarısız olur ve sıcaklık null
 // gider; kapı pini INPUT_PULLUP olduğu için boşta hep HIGH okur ("düğme
 // basılı değil" = varsayılan ayarda "kapı kapalı"), rastgele değişmez.
 
@@ -201,12 +193,14 @@ const uint8_t PIN_SES       = A3;  // Ses sensörü analog çıkışı (AO)
 #define KAPI_BASILIYKEN_ACIK 1
 #endif
 
-// Buzzer'ı öttüren seviye. Çıplak aktif buzzer (ya da çoğu buzzer modülü)
-// HIGH verilince öter -> HIGH. Bazı buzzer MODÜLLERİ ise "ters" çalışır
-// (LOW verilince öter). Program açılır açılmaz buzzer susmak yerine sürekli
-// ötüyorsa bunu LOW yap.
-#ifndef BUZZER_OTEN_SEVIYE
-#define BUZZER_OTEN_SEVIYE HIGH
+// Buzzer sesleri. Donanım ekibinin kodundaki gibi tone() ile çalınır
+// (tone() hem pasif hem aktif buzzerda çalışır). Alarmda iki ses sırayla
+// çalınır; siren/sürekli modda yüksek ses çalar.
+#ifndef BUZZER_YUKSEK_HZ
+#define BUZZER_YUKSEK_HZ 1800
+#endif
+#ifndef BUZZER_ALCAK_HZ
+#define BUZZER_ALCAK_HZ  1200
 #endif
 
 // LDR bağlantı yönü. Standart bağlantı: 5V -> LDR -> A2 -> 10K -> GND.
@@ -224,12 +218,14 @@ const uint8_t PIN_SES       = A3;  // Ses sensörü analog çıkışı (AO)
 #define LCD_ADRES 0x27
 #endif
 
-// Servo kilit göstergesinin açıları (derece, 0..180).
-#ifndef KILIT_KAPALI_ACI
-#define KILIT_KAPALI_ACI 0
+// Şerit LED: kaç LED var ve en fazla ne kadar parlak yanabilir (0..255).
+// 30 LED tam beyazda ~1,8 A çeker. 128 ile en fazla ~0,9 A çeker. Şeridi
+// 5V adaptörden besliyorsan 255 yapabilirsin.
+#ifndef SERIT_LED_SAYISI
+#define SERIT_LED_SAYISI 30
 #endif
-#ifndef KILIT_ACIK_ACI
-#define KILIT_ACIK_ACI   90
+#ifndef SERIT_MAX_PARLAKLIK
+#define SERIT_MAX_PARLAKLIK 128
 #endif
 
 
@@ -242,31 +238,21 @@ const uint8_t PIN_SES       = A3;  // Ses sensörü analog çıkışı (AO)
 //  Kendi sensörlerine göre nasıl ayarlayacağın README.md'de
 //  "Kalibrasyon" başlığında anlatılıyor.
 
-// Gaz eşiği (MQ-2 ham değeri, 0..1023). Bunun üstü = gaz kaçağı.
+// Gaz eşiği (MQ-5 ham değeri, 0..1023). Bunun üstü = gaz kaçağı.
 #ifndef GAZ_ESIK
 #define GAZ_ESIK 400
 #endif
 
-// Su eşiği (su sensörü ham değeri, 0..1023). Bunun üstü = su baskını.
-#ifndef SU_ESIK
-#define SU_ESIK 300
+// Yakınlık eşiği (cm). HC-SR04 önündeki cisim bu mesafenin altına girerse
+// "near" alarmı başlar (donanım ekibinin kodunda 25 cm).
+#ifndef MESAFE_ESIK_CM
+#define MESAFE_ESIK_CM 25
 #endif
 
 // Yangın sıcaklığı (°C). Gaz eşiği aşılmışken sıcaklık da bunun üstündeyse
 // "yangın" sayılır. DHT11 en fazla 50 °C ölçebildiği için 50'den büyük olamaz.
 #ifndef YANGIN_SICAKLIK
 #define YANGIN_SICAKLIK 45
-#endif
-
-// Yaklaşma mesafesi (cm). Kapının önündeki kişi bundan yakına gelirse
-// "approach" olayı gönderilir.
-#ifndef YAKLASMA_CM
-#define YAKLASMA_CM 30
-#endif
-
-// Alkış eşiği (ses sensörü ham değeri, 0..1023). Bunun üstü = "clap" olayı.
-#ifndef ALKIS_ESIK
-#define ALKIS_ESIK 600
 #endif
 
 // Histerezis: Alarmın bitmesi için değerin "eşik - 50" altına inmesi gerekir.
@@ -293,15 +279,14 @@ const uint8_t PIN_SES       = A3;  // Ses sensörü analog çıkışı (AO)
 #define SUSTURMA_MS 300000UL
 #endif
 
-// Isınma süresi (60 sn). PIR ve MQ-2 açıldıktan sonra bir süre ısınır,
+// Isınma süresi (60 sn). PIR ve MQ-5 açıldıktan sonra bir süre ısınır,
 // bu sırada yanlış değer verir. Bu sürede hareket olayı ve gaz/yangın
 // alarmı ÜRETİLMEZ.
 #ifndef ISINMA_MS
 #define ISINMA_MS 60000UL
 #endif
 
-// Laptopa "state" (durum) mesajı gönderme aralığı. "sound" alanı da bu
-// aralıktaki en yüksek ses değeridir (her periyodik state'ten sonra sıfırlanır).
+// Laptopa "state" (durum) mesajı gönderme aralığı.
 #ifndef DURUM_ARALIK_MS
 #define DURUM_ARALIK_MS 2000UL
 #endif
@@ -309,15 +294,13 @@ const uint8_t PIN_SES       = A3;  // Ses sensörü analog çıkışı (AO)
 // --- Aşağıdakiler genelde değiştirilmez (PROTOKOL.md'de yazan değerler) ---
 #define DHT_ARALIK_MS          2000UL   // DHT'yi kaç ms'de bir oku (DHT11 daha sık okunamaz)
 #define DHT_HATA_LIMITI        3        // art arda kaç hatalı okumadan sonra değer null olsun
-#define MESAFE_ARALIK_MS       150UL    // HC-SR04 ölçüm aralığı
-#define MESAFE_ZAMAN_ASIMI_US  25000UL  // yankı en fazla bu kadar µs beklenir (~4 m)
-#define YAKLASMA_PAYI_CM       15       // tekrar "approach" için kişinin eşik+15 cm öteye gitmesi gerekir
 #define KAPI_DEBOUNCE_MS       50UL     // kapı düğmesi zıplama (debounce) süresi
-#define ANALOG_ARALIK_MS       100UL    // gaz, su, ışık sensörlerini okuma aralığı
-#define ALKIS_BEKLEME_MS       300UL    // iki "clap" olayı arasında en az bu kadar süre
-#define BUZZER_HIZLI_MS        200UL    // yangın/gaz ritmi: 200 ms öt, 200 ms sus
-#define BUZZER_YAVAS_MS        600UL    // su ritmi: 600 ms öt, 600 ms sus
-#define SERVO_BIRAKMA_MS       700UL    // servo hareket ettikten sonra bu kadar bekle, sonra "bırak"
+#define ANALOG_ARALIK_MS       100UL    // gaz, ışık sensörlerini okuma aralığı
+#define BUZZER_HIZLI_MS        180UL    // alarm ritmi: her 180 ms'de yüksek/alçak ses değişir
+#define MESAFE_ARALIK_MS       100UL    // HC-SR04 ölçüm aralığı
+#define MESAFE_ZAMAN_ASIMI_US  30000UL  // yankı en fazla bu kadar µs beklenir (~5 m)
+#define MESAFE_PAYI_CM         5        // alarmın bitmesi için cisim eşik+5 cm ötede olmalı
+#define SUSTUR_DEBOUNCE_MS     50UL     // sustur butonu zıplama süresi
 #define RFID_ARALIK_MS         150UL    // RFID okuyucuyu kaç ms'de bir yokla
 #define RFID_TEKRAR_MS         2000UL   // aynı kart bu süre içinde tekrar gönderilmez
 #define LCD_YENILEME_MS        1000UL   // LCD durum ekranını kaç ms'de bir yenile

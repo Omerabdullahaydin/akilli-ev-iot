@@ -5,11 +5,11 @@
 //  BU DOSYA NE İŞE YARAR?
 //  ----------------------
 //  LCD'de gösterilecek üç tür ekran var. Öncelik sırasıyla:
-//    1) ALARM EKRANI  : "!! YANGIN !!", "!! GAZ KACAGI !!", "!! SU BASKINI !!"
+//    1) ALARM EKRANI  : "!! YANGIN !!", "!! GAZ KACAGI !!", "!! COK YAKIN !!"
 //                       Alarm varken her şeyin önüne geçer.
 //    2) GEÇİCİ MESAJ  : Laptop {"cmd":"lcd","l1":"...","l2":"..."} gönderince
 //                       birkaç saniye gösterilir (ör. "Hos geldin").
-//    3) DURUM EKRANI  : Normalde: sıcaklık, nem, kapı durumu, güvenlik modu.
+//    3) DURUM EKRANI  : Normalde: sıcaklık, kapı durumu, güvenlik modu.
 //
 //  LCD'ye yalnızca ASCII karakter yazılır (Türkçe ş, ğ, ı... LCD'de bozuk
 //  görünür). Laptoptaki köprü Türkçe harfleri zaten çevirip gönderir.
@@ -17,7 +17,7 @@
 //  OZELLIK_LCD = 0 ise bu fonksiyonlar hiçbir şey yapmaz; diğer dosyalar
 //  yine de onları rahatça çağırabilir.
 //
-//  Okuma sırası: alarm.cpp -> BU DOSYA -> ekran.cpp -> kilit_rfid.h
+//  Okuma sırası: alarm.cpp -> BU DOSYA -> ekran.cpp -> rfid.h
 // ============================================================================
 
 #pragma once
